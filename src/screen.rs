@@ -49,6 +49,12 @@ pub struct Tasks {
     gpu_history: Vec<History>,
     sort: Sort,
     open: HashSet<Key>,
+    /// While `/` looks for something everything is open, but for what has been
+    /// closed since. `open` waits, and is what the list goes back to.
+    searching: bool,
+    shut: HashSet<Key>,
+    /// The rows `/` has left, by their place in `shown`.
+    left: Option<Vec<usize>>,
     /// The key of each row last handed out, and the one the cursor is on.
     shown: Vec<Key>,
     on: Key,
@@ -127,6 +133,9 @@ impl Tasks {
             gpu_history: Vec::new(),
             sort: Sort::Cpu,
             open: HashSet::new(),
+            searching: false,
+            shut: HashSet::new(),
+            left: None,
             shown: Vec::new(),
             on: Key::Machine,
             // A rate needs two samples. The second comes as soon as it can say
@@ -218,6 +227,28 @@ impl Tasks {
         }
     }
 
+    fn is_open(&self, key: &Key) -> bool {
+        if self.searching {
+            self.opens(key) && !self.shut.contains(key)
+        } else {
+            self.open.contains(key)
+        }
+    }
+
+    fn set_open(&mut self, key: Key, open: bool) {
+        // `shut` is the same list the other way around.
+        let (set, put) = if self.searching {
+            (&mut self.shut, !open)
+        } else {
+            (&mut self.open, open)
+        };
+        if put {
+            set.insert(key);
+        } else {
+            set.remove(&key);
+        }
+    }
+
     /// The row `key` is listed under.
     fn parent(&self, key: &Key) -> Option<Key> {
         let app = |id: Id| self.find_process(id).map(|(a, _)| Key::App(a.name.clone()));
@@ -276,7 +307,30 @@ impl Tasks {
         } else if pile {
             notes.push("This is a service: systemd may start it again.".into());
         }
+        let hidden = self.hidden();
+        match procs.iter().filter(|p| hidden.contains(&p.id)).count() {
+            0 => {}
+            1 => notes.push("1 of these is hidden by your search, and ends too.".into()),
+            n => notes.push(format!(
+                "{n} of these are hidden by your search, and end too."
+            )),
+        }
         Some(End::new(name, &procs, notes, self.real))
+    }
+
+    /// The processes whose row `/` has taken off the screen.
+    fn hidden(&self) -> HashSet<Id> {
+        let Some(left) = &self.left else {
+            return HashSet::new();
+        };
+        let left: HashSet<usize> = left.iter().copied().collect();
+        let gone = (0..self.shown.len()).filter(|i| !left.contains(i));
+        gone.filter_map(|i| match &self.shown[i] {
+            Key::Process(id) => Some(*id),
+            key @ Key::Program(id) if !self.opens(key) => Some(*id),
+            _ => None,
+        })
+        .collect()
     }
 
     /// This process and everything it was started from.
@@ -301,21 +355,29 @@ impl Tasks {
     /// the row it was on may be gone, and with it what that was inside of.
     fn held(&self) -> Option<Held> {
         let line = self.place(&self.on)?;
-        let mut open = Some(self.on.clone()).filter(|k| self.open.contains(k));
-        if open.is_none() {
-            open = self.parent(&self.on);
+        let mut to = Vec::new();
+        if self.searching {
+            // What was looked for and found is what it is about. If that ends,
+            // what it was in.
+            let mut up = Some(self.on.clone());
+            while let Some(key) = up {
+                up = self.parent(&key);
+                to.push((key, 0));
+            }
+        } else {
+            let on = Some(self.on.clone()).filter(|k| self.is_open(k));
+            if let Some(key) = on.or_else(|| self.parent(&self.on)) {
+                let below = line - self.place(&key).unwrap_or(line).min(line);
+                to.push((key, below));
+            }
         }
-        let below = open.as_ref().and_then(|k| self.place(k));
-        Some(Held {
-            line,
-            open: open.zip(below.map(|at| line - at.min(line))),
-        })
+        Some(Held { line, to })
     }
 
     /// The line the cursor was on, and the one it goes to.
     fn line_of(&self, held: &Held) -> Option<(usize, usize)> {
         let last = self.shown.len().checked_sub(1)?;
-        let inside = held.open.as_ref().and_then(|(key, below)| {
+        let inside = held.to.iter().find_map(|(key, below)| {
             let top = self.place(key)?;
             // Not past the end of it, if something in it has ended.
             let mut at = top;
@@ -347,8 +409,10 @@ impl Tasks {
 /// and keeps its line within it.
 struct Held {
     line: usize,
-    /// The nearest open thing at or above the cursor, and how far below it.
-    open: Option<(Key, usize)>,
+    /// What it goes with instead, and how far below that: the first of these
+    /// that is still there. The nearest open thing at or above the cursor, or
+    /// in a search the very row.
+    to: Vec<(Key, usize)>,
 }
 
 /// CPU, waiting, memory and, on a machine with a card, GPU, each as wide on
@@ -373,6 +437,20 @@ fn columns(row: Row, used: &Use, known: bool, cards: bool) -> Row {
     }
     let (gpu, gpu_colour) = share(used.gpu, 90.0);
     row.badged(gpu, gpu_colour)
+}
+
+/// What `/` finds a process by besides its name. The row has no room for any of
+/// it, and the pane shows it.
+fn findable(row: Row, p: &Proc) -> Row {
+    let row = row.field("pid", p.id.0.to_string());
+    let row = match &p.cwd {
+        Some(cwd) => row.field("folder", shown(cwd)),
+        None => row,
+    };
+    if p.args.is_empty() {
+        return row;
+    }
+    row.field("command", p.args.join(" "))
 }
 
 /// The same number for the same thing, every time the list is made.
@@ -566,7 +644,7 @@ impl Screen for Tasks {
 
         for app in &self.apps {
             let key = Key::App(app.name.clone());
-            let open = self.open.contains(&key);
+            let open = self.is_open(&key);
             let mut row = Row::leaf(app.name.clone());
             (row.group, row.expanded) = (true, open);
             put(key, columns(row, &app.used, known, cards));
@@ -577,9 +655,13 @@ impl Screen for Tasks {
             let lone = app.programs.len() == 1;
             for p in &app.programs {
                 let key = Key::Program(p.main);
-                let open = lone || self.open.contains(&key);
+                let open = lone || self.is_open(&key);
                 if !lone {
                     let mut row = Row::leaf(p.label());
+                    // Its one process has no row of its own to be found by.
+                    if let [only] = p.processes.as_slice() {
+                        row = findable(row, &only.proc);
+                    }
                     row.depth = 1;
                     (row.group, row.expanded) = (p.processes.len() > 1, open);
                     let notes = [
@@ -606,7 +688,7 @@ impl Screen for Tasks {
                 for q in &p.processes {
                     let mut row = Row::leaf(crate::apps::name(&q.proc).0);
                     row.depth = if lone { 1 } else { 2 } + q.depth.min(6);
-                    row = row.detail(q.proc.id.0.to_string());
+                    row = findable(row.detail(q.proc.id.0.to_string()), &q.proc);
                     put(Key::Process(q.proc.id), columns(row, &q.used, known, cards));
                 }
             }
@@ -634,7 +716,7 @@ impl Screen for Tasks {
             Sort::Memory => "memory",
             Sort::Gpu => "gpu",
         };
-        format!("enter open \u{b7} x end \u{b7} s sort: {by} \u{b7} / filter")
+        format!("enter open \u{b7} x end \u{b7} s sort: {by}")
     }
 
     fn pane(&mut self, sel: usize, cols: u16, _rows: u16) -> Pane {
@@ -733,19 +815,22 @@ impl Screen for Tasks {
             return Flow::Continue;
         };
         match action {
-            Action::Activate if self.open.contains(&key) => {
-                self.open.remove(&key);
+            Action::Activate if self.is_open(&key) => {
+                self.set_open(key, false);
                 Flow::Dirty
             }
-            Action::Activate | Action::Open if self.opens(&key) && !self.open.contains(&key) => {
-                self.open.insert(key);
+            Action::Activate | Action::Open if self.opens(&key) && !self.is_open(&key) => {
+                self.set_open(key, true);
                 Flow::Dirty
             }
-            Action::Close if self.open.remove(&key) => Flow::Dirty,
+            Action::Close if self.is_open(&key) => {
+                self.set_open(key, false);
+                Flow::Dirty
+            }
             // `h` on something inside closes what it is inside of.
             Action::Close => match self.parent(&key) {
                 Some(up) => {
-                    self.open.remove(&up);
+                    self.set_open(up.clone(), false);
                     self.on = up;
                     Flow::Retarget
                 }
@@ -769,6 +854,25 @@ impl Screen for Tasks {
         }
     }
 
+    /// Everything is open while there is something to look for, because what is
+    /// in a closed app is running all the same.
+    fn searched(&mut self, on: bool, keep: Option<usize>) -> bool {
+        // What was found stays in sight: what it is inside of stays open.
+        let mut up = keep.and_then(|row| self.parent(self.shown.get(row)?));
+        while let Some(key) = up {
+            up = self.parent(&key);
+            self.open.insert(key);
+        }
+        self.searching = on;
+        self.shut.clear();
+        true
+    }
+
+    fn narrowed(&mut self, left: Option<&[usize]>) -> bool {
+        self.left = left.map(<[usize]>::to_vec);
+        false
+    }
+
     fn focus(&mut self, sel: usize) {
         if let Some(key) = self.shown.get(sel) {
             self.on = key.clone();
@@ -788,7 +892,9 @@ impl Screen for Tasks {
         match held.and_then(|h| self.line_of(&h)) {
             Some((was, at)) => {
                 self.on = self.shown[at].clone();
-                if was == at {
+                // Rows that match come and go above it, so the same place in
+                // the list is not the same line.
+                if was == at && !self.searching {
                     Tick::Changed
                 } else {
                     Tick::Retarget
@@ -1030,6 +1136,79 @@ mod tests {
             assert_eq!(s.initial_sel(), now);
             assert!(matches!(tick(&mut s), Tick::Changed));
         }
+    }
+
+    /// What `app` does with `/word`: everything open, and the rows that match.
+    fn search(s: &mut Tasks, word: &str) -> Vec<String> {
+        s.searched(true, None);
+        let rows = s.rows();
+        let left = tui_core::filter::visible(&rows, word);
+        s.narrowed(Some(&left));
+        left.iter().map(|&i| rows[i].label.clone()).collect()
+    }
+
+    /// Everything is closed, and what is looked for is running all the same.
+    #[test]
+    fn a_process_is_found_in_a_closed_app() {
+        let mut s = screen(120);
+        assert_eq!(
+            search(&mut s, "helper"),
+            ["Term", "beta \u{b7} src", "helper"]
+        );
+        // By what the row does not show: its number, and its folder.
+        assert_eq!(
+            search(&mut s, "pid:121"),
+            ["Term", "beta \u{b7} src", "helper"]
+        );
+        assert_eq!(
+            search(&mut s, "folder:/src alpha"),
+            ["Term", "alpha \u{b7} src"]
+        );
+        assert!(search(&mut s, "nobody").is_empty());
+
+        // The list sorts itself, and the cursor stays on what was found.
+        search(&mut s, "helper");
+        let was = at(&mut s, "helper");
+        s.focus(was);
+        assert!(matches!(tick(&mut s), Tick::Retarget));
+        assert_eq!(s.on, Key::Process((121, 121)));
+
+        // The search over, it is still in sight, and nothing else is open.
+        let found = at(&mut s, "helper");
+        s.searched(false, Some(found));
+        s.narrowed(None);
+        s.rows();
+        assert!(s.shown.contains(&Key::Process((121, 121))));
+        assert_eq!(s.open.len(), 2);
+    }
+
+    #[test]
+    fn a_search_given_up_leaves_the_list_as_it_was() {
+        let mut s = screen(120);
+        let before = s.rows().len();
+        search(&mut s, "helper");
+        // Closed while searching, which is no business of the list's.
+        press(&mut s, Action::Close, "beta");
+        assert!(s.rows().iter().all(|r| r.label != "helper"));
+        s.searched(false, None);
+        assert_eq!(s.rows().len(), before);
+        assert!(s.open.is_empty() && s.shut.is_empty());
+    }
+
+    /// Only `helper` is on the screen, and `x` on the app ends the others too.
+    #[test]
+    fn ending_says_what_the_search_hides() {
+        let mut s = screen(120);
+        let said = |s: &mut Tasks| {
+            let mut end = s
+                .end(&Key::App("Term".into()))
+                .expect("an app can be ended");
+            end.pane(0, 100, 40).lines.join("\n")
+        };
+        assert!(!said(&mut s).contains("your search"));
+        search(&mut s, "helper");
+        assert!(said(&mut s).contains("3 of these are hidden by your search, and end too."));
+        assert!(!said(&mut s).contains("4 of these"));
     }
 
     /// The last thing in an open program ended: the cursor stays in the

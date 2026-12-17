@@ -31,4 +31,4 @@ End claude pts/3 · dotfiles?
                                               │
                                               │
                                               │
- enter does what the row says · < collapse · - back · ctrl-c quit
+ enter does what the row says · / filter · < collapse · - back · ctrl-c quit

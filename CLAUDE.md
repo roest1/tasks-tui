@@ -46,6 +46,11 @@ hostnames.
   with its row, which took it away from someone moving down the list. What has been opened is
   being read, so on that or in it the cursor goes where it goes. `x` names what it would end,
   because another row can arrive under the cursor between looking and pressing.
+- **A search opens everything** (`Tasks::searched`), because what is in a closed app is running
+  all the same. `open` is left alone meanwhile, so the list goes back to what it was, and the
+  cursor stays on the row that was found instead of on its line.
+- **`x` counts what a search hides.** On an app narrowed to one process it still ends them all,
+  and the question says how many of them are not on the screen.
 - **Every row has a `Key`**, hashed into `Row::moves_as`, which is what lets tui-core show rows
   passing each other. A row whose key changes with what it says would vanish and reappear.
 - **`SOME` and `SLOW` in `verdict.rs` came from a laptop:** 11% for a moment with its CPUs 5%

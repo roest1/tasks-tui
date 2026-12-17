@@ -38,7 +38,9 @@ Needs Linux with cgroup v2 and a Rust toolchain.
 cargo install --locked --git https://github.com/roest1/tasks-tui
 ```
 
-`hjkl` moves, `enter` opens, `x` ends what the cursor is on after asking how, `s` changes the sort, `/` filters, `ctrl-c` quits.
+`hjkl` moves, `enter` opens, `x` ends what the cursor is on after asking how, `s` changes the sort, `/` searches, `ctrl-c` quits.
+
+`/` looks inside closed apps too, by name, folder, command line or pid: `/train`, `/folder:tides`, `/pid:2031`, `/python -claude`. `esc` closes them again, except around what you found.
 
 The list sorts itself every two seconds, and a row that gained is seen passing the others. The cursor keeps its line meanwhile, and goes along only with what you have opened.
 

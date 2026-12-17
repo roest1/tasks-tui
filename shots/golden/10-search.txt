@@ -1,0 +1,34 @@
+● Slow: waiting for CPU 34% of the last 10 seconds · waiting most: WezTerm · using most: rustc, run by claude (WezTerm)
+   ▾ WezTerm                      699%   4.5G  106% │train.py in WezTerm
+     ▾ train.py · tides           140%   2.1G  106% │
+       bash     2030                 0     2M     0 │CPU         96% of one CPU
+       [ train.py ]   2031         96%   1.9G   96% │waiting     41% ready to run, no CPU free
+           train.py     2032       44%   260M   10% │memory      1.9G of its own
+                                                    │disk        3M/s
+                                                    │GPU         96% of one card, holding 37.3G
+                                                    │
+                                                    │pid         2031
+                                                    │terminal    pts/2
+                                                    │folder      ~/src/tides
+                                                    │
+                                                    │started as
+                                                    │python3 -u train.py --epochs 40
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+ filter: train█  3 of 32 · ↑↓ move · enter keep · esc clear
+ space for another · a,b either · -word without
