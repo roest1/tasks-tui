@@ -1,0 +1,15 @@
+# Everything closed, and what is looked for is running all the same.
+size 130 34
+run tasks-world
+wait lighthouse
+keys /train
+wait filter: train
+shot 10-search
+# On the app above it, `x` is about more than what is on the screen.
+keys <cr>ggx
+wait hidden
+shot 11-end-hidden
+keys -
+keys <esc>
+gone filtering
+shot 12-search-over
