@@ -11,7 +11,7 @@
            bash -c     2042           0     0     0 │
              cargo     2043          2%    1%     0 │CPU         97% of 8 CPUs
                rustc     2044      190%  210%     0 │memory      13.0G of 32.0G
-               rustc     2045      180%  190%     0 │processes   29
+               rustc     2045      180%  190%     0 │processes   30
                rustc     2046      175%  205%     0 │
      ▸ train.py · tides            140%   59%  106% │CPU over time
      wezterm-gui                     6%    4%     0 │                            ▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▇
@@ -31,4 +31,4 @@
                                                     │
                                                     │
                                                     │
- enter open · x end · s sort: wait · / filter · < collapse · ctrl-c quit
+ enter open · s sort: wait · / filter · < collapse · ctrl-c quit

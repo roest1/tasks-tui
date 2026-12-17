@@ -30,5 +30,5 @@
                                                     │
                                                     │
                                                     │
- filter: train█  3 of 32 · ↑↓ move · enter keep · esc clear
+ filter: train█  3 of 33 · ↑↓ move · enter keep · esc clear
  space for another · a,b either · -word without

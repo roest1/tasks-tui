@@ -62,7 +62,11 @@ impl Target {
         Self {
             id: p.id,
             name: crate::apps::name(p).0,
-            state: State::Running,
+            state: if theirs(p, false) {
+                State::NotOurs
+            } else {
+                State::Running
+            },
             fd: None,
         }
     }
@@ -98,6 +102,18 @@ fn send(fd: &OwnedFd, signal: i32) -> io::Result<()> {
         0 => Ok(()),
         _ => Err(io::Error::last_os_error()),
     }
+}
+
+/// Whether the kernel would refuse to let us end it. It is asked, with the
+/// signal that does nothing, because the answer is not only in whose process it
+/// is: root may end anybody's. On a made-up machine, whose pids are not these,
+/// somebody else's is one that hides its disk use.
+pub fn theirs(p: &Proc, real: bool) -> bool {
+    if !real {
+        return p.disk.is_none();
+    }
+    let asked = pidfd(p.id.0).and_then(|fd| send(&fd, 0));
+    asked.is_err_and(|e| e.raw_os_error() == Some(libc::EPERM))
 }
 
 pub struct End {
@@ -289,6 +305,21 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("still running");
+    }
+
+    #[test]
+    fn the_kernel_is_asked_whose_a_process_is() {
+        let (mut child, ours) = started("sleep", &["60"]);
+        assert!(!theirs(&ours, true));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        // Gone is not somebody else's.
+        assert!(!theirs(&ours, true));
+        // Nobody but root may end the first process.
+        if unsafe { libc::geteuid() } != 0 {
+            let procs = Machine::this().sample().procs;
+            assert!(theirs(procs.iter().find(|p| p.id.0 == 1).unwrap(), true));
+        }
     }
 
     fn pane(end: &mut End) -> String {

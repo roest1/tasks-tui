@@ -21,7 +21,7 @@
      bash · ~     idle               0     2M     0 │
      wl-copy     detached            0     1M     0 │
    ▸ Browser                       62%   1.2G    1% │
-   ▸ desktop services              10%   324M    2% │
+   ▸ desktop services              10%   338M    2% │
    ▸ system services                3%   225M     0 │
    ▸ kernel                         1%      –     – │
                                                     │

@@ -4,7 +4,7 @@
 use crate::apps::{group, App, Kind, Names, Process, Program, Use, DESKTOP, KERNEL, SYSTEM};
 use crate::collect::{Id, Machine, Pressure, Proc, Sample, Wait};
 use crate::draw::{colour, meter, History, BOLD, DIM, FAINT, GRN, GRY, OFF, RED, YEL};
-use crate::end::End;
+use crate::end::{theirs, End};
 use crate::gpu::{made_up, Cards, Gpu};
 use crate::verdict::{busiest, judge, Verdict, SLOW, THINGS};
 use std::collections::{HashMap, HashSet};
@@ -59,7 +59,7 @@ pub struct Tasks {
     shown: Vec<Key>,
     on: Key,
     due: Instant,
-    /// False on a made-up machine, where nothing may be ended.
+    /// Only on this machine: on a made-up one nothing may be ended.
     real: bool,
 }
 
@@ -73,7 +73,9 @@ impl Tasks {
             s.gpus = cards.sample(&s.procs);
             s
         };
-        Self::reading(Box::new(read), hz, Names::of_this_machine())
+        let mut tasks = Self::reading(Box::new(read), hz, Names::of_this_machine());
+        tasks.real = true;
+        tasks
     }
 
     /// A made-up machine, as `dir/0`, `dir/1` and so on, a second apart. It
@@ -100,7 +102,6 @@ impl Tasks {
         let past = std::fs::read_to_string(dir.join("history")).unwrap_or_default();
         let names = Names::in_dirs(vec![dir.join("applications")]);
         let mut tasks = Self::reading(Box::new(read), 100, names);
-        tasks.real = false;
         // A line of readings for the CPUs, then one for each card.
         let mut past = past.lines().map(|l| {
             let mut h = History::default();
@@ -141,7 +142,7 @@ impl Tasks {
             // A rate needs two samples. The second comes as soon as it can say
             // anything, not a whole turn later.
             due: Instant::now() + Duration::from_millis(400),
-            real: true,
+            real: false,
         };
         s.arrange();
         s
@@ -268,9 +269,10 @@ impl Tasks {
         }
     }
 
-    /// The question of ending what `key` is, or `None` where there is none.
-    fn end(&self, key: &Key) -> Option<End> {
-        let (app, name, mut procs): (&App, String, Vec<&Proc>) = match key {
+    /// What ending `key` would be about, or `None` for a row that is not a thing
+    /// to end.
+    fn to_end(&self, key: &Key) -> Option<(&App, String, Vec<&Proc>)> {
+        let (app, name, procs): (&App, String, Vec<&Proc>) = match key {
             Key::Nothing | Key::Machine | Key::Gpu(_) => return None,
             Key::App(name) => {
                 let app = self.apps.iter().find(|a| &a.name == name)?;
@@ -291,8 +293,26 @@ impl Tasks {
             }
         };
         // A pile of services is a way to list them, not a thing to end.
-        let pile = [SYSTEM, DESKTOP].contains(&app.name.as_str());
-        if app.name == KERNEL || (pile && matches!(key, Key::App(_))) {
+        let pile = is_pile(app) && matches!(key, Key::App(_));
+        (app.name != KERNEL && !pile).then_some((app, name, procs))
+    }
+
+    /// Why `x` is not offered for these, where there is something to say.
+    fn spared(&self, procs: &[&Proc]) -> Option<&'static str> {
+        if procs.iter().all(|p| theirs(p, self.real)) {
+            Some("Not yours to end: it belongs to root or another user.")
+        } else if procs.iter().any(|p| holds_the_login(p)) {
+            Some("This is your whole login. Log out instead.")
+        } else {
+            None
+        }
+    }
+
+    /// The question of ending what `key` is, or `None` where there is none. The
+    /// footer names `x` only where there is one.
+    fn end(&self, key: &Key) -> Option<End> {
+        let (app, name, mut procs) = self.to_end(key)?;
+        if self.spared(&procs).is_some() {
             return None;
         }
         let mut notes = Vec::new();
@@ -302,9 +322,14 @@ impl Tasks {
         if procs.iter().any(|p| above.contains(&p.id.0)) {
             notes.push("tasks is running in this, and closes with it.".into());
         }
-        if app.name == DESKTOP {
-            notes.push("This is part of your desktop: ending it can log you out.".into());
-        } else if pile {
+        if procs.iter().any(|p| holds_the_desktop(p)) {
+            notes.push("This logs you out and closes every app. Unsaved work is lost.".into());
+        } else if app.name == DESKTOP {
+            notes.push(
+                "This is part of your desktop: something may stop working until it restarts."
+                    .into(),
+            );
+        } else if is_pile(app) {
             notes.push("This is a service: systemd may start it again.".into());
         }
         let hidden = self.hidden();
@@ -716,7 +741,12 @@ impl Screen for Tasks {
             Sort::Memory => "memory",
             Sort::Gpu => "gpu",
         };
-        format!("enter open \u{b7} x end \u{b7} s sort: {by}")
+        let asks = self.to_end(&self.on);
+        let end = match asks.is_some_and(|(_, _, procs)| self.spared(&procs).is_none()) {
+            true => "x end \u{b7} ",
+            false => "",
+        };
+        format!("enter open \u{b7} {end}s sort: {by}")
     }
 
     fn pane(&mut self, sel: usize, cols: u16, _rows: u16) -> Pane {
@@ -803,6 +833,11 @@ impl Screen for Tasks {
                 out.push(String::new());
                 out.extend(self.about(q, cells));
             }
+        }
+        if let Some(why) = self.to_end(&key).and_then(|(_, _, p)| self.spared(&p)) {
+            // Under the name: what it was started as can fill the pane.
+            let said = wrap_words(why, cells).into_iter().map(|l| colour(YEL, &l));
+            out.splice(2..2, said.chain([String::new()]));
         }
         Pane {
             image: None,
@@ -1017,6 +1052,24 @@ impl Tasks {
         }
         out
     }
+}
+
+fn is_pile(app: &App) -> bool {
+    [SYSTEM, DESKTOP].contains(&app.name.as_str())
+}
+
+/// The user's own systemd, which everything else of theirs is started by. Even
+/// asking it to close ends the whole login.
+fn holds_the_login(p: &Proc) -> bool {
+    p.unit.contains("/user@") && p.unit.ends_with("/init.scope")
+}
+
+/// What a desktop cannot go on without. By its unit for the bus, because there
+/// is a second one, for accessibility, that it can.
+fn holds_the_desktop(p: &Proc) -> bool {
+    let bus = ["/dbus-broker.service", "/dbus.service"];
+    let ours = p.unit.contains("/user@");
+    ours && (p.comm == "gnome-shell" || bus.iter().any(|b| p.unit.ends_with(b)))
 }
 
 /// A path as a person writes it, and the same in a picture whoever took it.
@@ -1296,13 +1349,87 @@ mod tests {
             .unwrap()
             .contains("ends 5"));
         let service = pane(&s, Key::Process((300, 300))).unwrap();
-        assert!(service.contains("log you out"), "{service}");
+        assert!(service.contains("may stop working"), "{service}");
         for none in [DESKTOP, KERNEL] {
             assert_eq!(pane(&s, Key::App(none.into())), None);
         }
         assert_eq!(pane(&s, Key::Machine), None);
         let sel = s.rows().iter().position(|r| r.label == "Term").unwrap();
         assert!(matches!(s.on_action(Action::Key('x'), sel), Flow::Push(_)));
+    }
+
+    /// What cannot be ended does not look as if it could: no `x` in the footer,
+    /// no question, and the reason beside the row.
+    #[test]
+    fn x_is_offered_only_where_it_can_end_something() {
+        let t0 = Instant::now();
+        let read = move || {
+            let user = "/user.slice/user-1.slice/user@1.service";
+            let unit = |pid, name: &str, unit: String| {
+                let mut p = proc(pid, 1, &[name]);
+                p.unit = unit;
+                p
+            };
+            let slice = |name: &str| format!("{user}/session.slice/{name}.service");
+            let mut sudo = on(proc(111, 110, &["sudo"]), "pts/0", "/src");
+            let mut sshd = unit(50, "sshd", "/system.slice/sshd.service".into());
+            (sudo.disk, sshd.disk) = (None, None);
+            let procs = vec![
+                unit(40, "systemd", format!("{user}/init.scope")),
+                unit(41, "(sd-pam)", format!("{user}/init.scope")),
+                unit(42, "gnome-shell", slice("org.gnome.Shell@user")),
+                unit(43, "dbus-broker", slice("dbus-broker")),
+                unit(44, "dbus-broker", slice("at-spi-dbus-bus")),
+                unit(45, "pipewire", slice("pipewire")),
+                sshd,
+                proc(100, 1, &["term"]),
+                on(proc(110, 100, &["bash"]), "pts/0", "/src"),
+                sudo,
+            ];
+            sample(t0, procs)
+        };
+        let mut s = Tasks::reading(Box::new(read), 100, Names::default());
+        // Everything is open, so every row can be stood on.
+        s.searched(true, None);
+        s.rows();
+        let mut asked = |key: Key| {
+            let sel = s.place(&key).unwrap_or_else(|| panic!("no row {key:?}"));
+            s.focus(sel);
+            let offered = s.footer().contains("x end");
+            let beside = s.pane(sel, 200, 40).lines.join("\n");
+            match s.on_action(Action::Key('x'), sel) {
+                Flow::Push(mut end) => {
+                    assert!(offered, "{key:?}");
+                    Ok(end.pane(0, 200, 40).lines.join("\n"))
+                }
+                _ => {
+                    assert!(!offered, "{key:?}");
+                    Err(beside)
+                }
+            }
+        };
+        let program = |pid: i32| Key::Program((pid, pid as u64));
+        let process = |pid: i32| Key::Process((pid, pid as u64));
+
+        for login in [program(40), process(40), process(41)] {
+            assert!(asked(login).unwrap_err().contains("Log out instead"));
+        }
+        // The only service there is has no row of its own over its process.
+        for root in [process(50), program(111)] {
+            assert!(asked(root).unwrap_err().contains("Not yours to end"));
+        }
+        for desktop in [program(42), program(43)] {
+            assert!(asked(desktop).unwrap().contains("logs you out"));
+        }
+        for service in [program(44), program(45)] {
+            assert!(asked(service).unwrap().contains("may stop working"));
+        }
+        // Some of it is ours, and the rest is said to stay.
+        let term = asked(Key::App("Term".into())).unwrap();
+        assert!(term.contains("ends 2 processes") && term.contains("1 belong"));
+        for none in [Key::Machine, Key::App(SYSTEM.into())] {
+            asked(none).unwrap_err();
+        }
     }
 
     /// Two cards, one full and one held by a model that is waiting.
