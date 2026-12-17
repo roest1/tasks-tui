@@ -1,0 +1,34 @@
+End claude pts/3 · dotfiles?
+ [ back ]                                     │Ended.
+                                              │
+                                              │claude 2041  gone
+                                              │bash -c 2042  gone
+                                              │cargo 2043  gone
+                                              │rustc 2044  gone
+                                              │rustc 2045  gone
+                                              │rustc 2046  gone
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+ enter does what the row says · < collapse · - back · ctrl-c quit

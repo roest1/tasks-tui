@@ -21,4 +21,4 @@
 
 
  l opens what is beside this
- enter open · s sort: cpu · / filter · ctrl-c quit
+ enter open · x end · s sort: cpu · / filter · ctrl-c quit

@@ -29,7 +29,7 @@ fn main() -> std::io::Result<()> {
             println!("  \u{2013}       not measured, which is not the same as 0");
             println!();
             println!("  j/k move \u{b7} h/l close/open, or across \u{b7} gg/G ends");
-            println!("  enter open \u{b7} s sort \u{b7} / filter \u{b7} ctrl-c quit");
+            println!("  enter open \u{b7} x end it, after asking \u{b7} s sort \u{b7} / filter \u{b7} ctrl-c quit");
             Ok(())
         }
         Some(other) => {

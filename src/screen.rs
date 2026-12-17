@@ -1,10 +1,11 @@
 //! The one screen: the verdict on top, apps on the left, the row's facts in
 //! the pane.
 
-use crate::apps::{group, App, Names, Process, Program, Use};
-use crate::collect::{Id, Machine, Pressure, Sample, Wait};
+use crate::apps::{group, App, Kind, Names, Process, Program, Use, DESKTOP, KERNEL, SYSTEM};
+use crate::collect::{Id, Machine, Pressure, Proc, Sample, Wait};
+use crate::end::End;
 use crate::verdict::{judge, Verdict, SLOW, SOME, THINGS};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tui_core::width::{pad, rpad, truncate, width};
@@ -53,6 +54,8 @@ pub struct Tasks {
     shown: Vec<Key>,
     on: Key,
     due: Instant,
+    /// False on a made-up machine, where nothing may be ended.
+    real: bool,
 }
 
 impl Tasks {
@@ -84,6 +87,7 @@ impl Tasks {
         let mut tasks = Self::reading(Box::new(read), 100, names);
         // The two samples are all there is: a third would show a machine on
         // which nothing happens.
+        tasks.real = false;
         tasks.refresh();
         tasks.due += Duration::from_secs(3600);
         tasks
@@ -106,6 +110,7 @@ impl Tasks {
             // A rate needs two samples. The second comes as soon as it can say
             // anything, not a whole turn later.
             due: Instant::now() + Duration::from_millis(400),
+            real: true,
         };
         s.arrange();
         s
@@ -192,6 +197,62 @@ impl Tasks {
             }
             _ => None,
         }
+    }
+
+    /// The question of ending what `key` is, or `None` where there is none.
+    fn end(&self, key: &Key) -> Option<End> {
+        let (app, name, mut procs): (&App, String, Vec<&Proc>) = match key {
+            Key::Nothing | Key::Machine => return None,
+            Key::App(name) => {
+                let app = self.apps.iter().find(|a| &a.name == name)?;
+                let all = app.programs.iter().flat_map(|p| &p.processes);
+                (app, name.clone(), all.map(|q| &q.proc).collect())
+            }
+            Key::Program(id) => {
+                let (app, p) = self.find_program(*id)?;
+                // The prompt it was started from stays, or ending a build would
+                // close the terminal it was typed into.
+                let prompt = |q: &&Process| crate::apps::name(&q.proc).1 == Kind::Prompt;
+                let all = p.processes.iter().filter(|q| p.idle_shell || !prompt(q));
+                (app, p.label(), all.map(|q| &q.proc).collect())
+            }
+            Key::Process(id) => {
+                let (app, q) = self.find_process(*id)?;
+                (app, crate::apps::name(&q.proc).0, vec![&q.proc])
+            }
+        };
+        // A pile of services is a way to list them, not a thing to end.
+        let pile = [SYSTEM, DESKTOP].contains(&app.name.as_str());
+        if app.name == KERNEL || (pile && matches!(key, Key::App(_))) {
+            return None;
+        }
+        let mut notes = Vec::new();
+        let above = self.above_us();
+        // Last, so that the rest have been told by the time we are gone.
+        procs.sort_by_key(|p| above.contains(&p.id.0));
+        if procs.iter().any(|p| above.contains(&p.id.0)) {
+            notes.push("tasks is running in this, and closes with it.".into());
+        }
+        if app.name == DESKTOP {
+            notes.push("This is part of your desktop: ending it can log you out.".into());
+        } else if pile {
+            notes.push("This is a service: systemd may start it again.".into());
+        }
+        Some(End::new(name, &procs, notes, self.real))
+    }
+
+    /// This process and everything it was started from.
+    fn above_us(&self) -> HashSet<i32> {
+        let parents: HashMap<i32, i32> = self.now.procs.iter().map(|p| (p.id.0, p.ppid)).collect();
+        let mut above = HashSet::new();
+        let mut at = std::process::id() as i32;
+        while self.real && above.insert(at) {
+            match parents.get(&at) {
+                Some(&up) if up > 0 => at = up,
+                _ => break,
+            }
+        }
+        above
     }
 
     fn place(&self, key: &Key) -> Option<usize> {
@@ -434,7 +495,7 @@ impl Screen for Tasks {
             Sort::Wait => "wait",
             Sort::Memory => "memory",
         };
-        format!("enter open \u{b7} s sort: {by} \u{b7} / filter")
+        format!("enter open \u{b7} x end \u{b7} s sort: {by} \u{b7} / filter")
     }
 
     fn pane(&mut self, sel: usize, cols: u16, _rows: u16) -> Pane {
@@ -538,6 +599,10 @@ impl Screen for Tasks {
                     self.on = up;
                     Flow::Retarget
                 }
+                None => Flow::Continue,
+            },
+            Action::Key('x') => match self.end(&key) {
+                Some(end) => Flow::Push(Box::new(end)),
                 None => Flow::Continue,
             },
             Action::Key('s') => {
@@ -720,6 +785,49 @@ mod tests {
         let sel = at(&mut s, "Term");
         assert_eq!(s.rows()[sel].badges[0].0.trim(), "100%");
         assert_eq!(s.rows()[sel].badges[1].0.trim(), "\u{2013}");
+    }
+
+    #[test]
+    fn ending_a_program_leaves_the_prompt_it_was_typed_at() {
+        let t0 = Instant::now();
+        let read = move || {
+            let mut unit = proc(300, 1, &["shell"]);
+            unit.unit = "/user.slice/user-1.slice/user@1.service/session.slice/x.service".into();
+            let mut thread = proc(2, 0, &["kthreadd"]);
+            thread.kernel = true;
+            let procs = vec![
+                proc(100, 1, &["term"]),
+                on(proc(110, 100, &["bash"]), "pts/0", "/src"),
+                on(proc(111, 110, &["make"]), "pts/0", "/src"),
+                on(proc(112, 111, &["cc"]), "pts/0", "/src"),
+                on(proc(120, 100, &["bash"]), "pts/1", "/src"),
+                unit,
+                thread,
+            ];
+            sample(t0, procs)
+        };
+        let mut s = Tasks::reading(Box::new(read), 100, Names::default());
+        s.real = false;
+        let pane = |s: &Tasks, key: Key| {
+            let lines = s.end(&key).map(|mut e| e.pane(0, 80, 30).lines.join("\n"));
+            lines.map(|l| tui_core::width::unstyled(&l).into_owned())
+        };
+        let make = pane(&s, Key::Program((111, 111))).unwrap();
+        assert!(make.contains("ends 2 processes"), "{make}");
+        assert!(make.contains("make") && make.contains("cc") && !make.contains("bash"));
+        // A prompt with nothing in it is what was picked.
+        assert!(pane(&s, Key::Program((120, 120))).unwrap().contains("bash"));
+        assert!(pane(&s, Key::App("Term".into()))
+            .unwrap()
+            .contains("ends 5"));
+        let service = pane(&s, Key::Process((300, 300))).unwrap();
+        assert!(service.contains("log you out"), "{service}");
+        for none in [DESKTOP, KERNEL] {
+            assert_eq!(pane(&s, Key::App(none.into())), None);
+        }
+        assert_eq!(pane(&s, Key::Machine), None);
+        let sel = s.rows().iter().position(|r| r.label == "Term").unwrap();
+        assert!(matches!(s.on_action(Action::Key('x'), sel), Flow::Push(_)));
     }
 
     #[test]

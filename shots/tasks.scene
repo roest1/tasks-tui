@@ -13,3 +13,13 @@ shot 04-process
 keys gg
 keys s
 shot 05-by-wait
+
+# The question, and the answer. Nothing real is ended: see `Tasks::real`.
+keys ggs
+keys s
+keys jj
+keys x
+wait End
+shot 07-end
+keys j<cr>
+shot 08-ended

@@ -31,4 +31,4 @@
                                                     │
                                                     │
                                                     │
- enter open · s sort: wait · / filter · < collapse · ctrl-c quit
+ enter open · x end · s sort: wait · / filter · < collapse · ctrl-c quit
