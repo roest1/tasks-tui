@@ -40,6 +40,8 @@ cargo install --locked --git https://github.com/roest1/tasks-tui
 
 `hjkl` moves, `enter` opens, `x` ends what the cursor is on after asking how, `s` changes the sort, `/` filters, `ctrl-c` quits.
 
+The list sorts itself every two seconds, and a row that gained is seen passing the others. The cursor keeps its line meanwhile, and goes along only with what you have opened.
+
 ## Develop
 
 `cargo test` runs the tests, and `CLAUDE.md` has what not to undo. `shots/check` plays every screen on a made-up machine (`shots/setup`) and compares the text with `shots/golden`; CI runs it. It needs a checkout of [roest1/tui-core](https://github.com/roest1/tui-core) beside this one, or its path as an argument. When a change to a screen is meant, `shots/check --update` rewrites the stored text for you to read and commit.

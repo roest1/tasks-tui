@@ -42,8 +42,12 @@ hostnames.
   gets a mark only where there is a limit to be near: full is bad for waiting, and it is what
   a card is for.
 - **`sshd` and its like are doors** (`apps::lets_in`): what they run is nobody's helper.
-- **The cursor is on a `Key`, not a row number.** The list is sorted again every two seconds,
-  and a kept number would be another program each time.
+- **The cursor keeps its line while the list sorts itself** (`Held`). Until 2026-12-17 it went
+  with its row, which took it away from someone moving down the list. What has been opened is
+  being read, so on that or in it the cursor goes where it goes. `x` names what it would end,
+  because another row can arrive under the cursor between looking and pressing.
+- **Every row has a `Key`**, hashed into `Row::moves_as`, which is what lets tui-core show rows
+  passing each other. A row whose key changes with what it says would vanish and reappear.
 - **`SOME` and `SLOW` in `verdict.rs` came from a laptop:** 11% for a moment with its CPUs 5%
   busy, 32% with twice as many busy loops as CPUs. Move them on evidence of that kind.
 - **A child is a program of its own only when a person started it:** first on its terminal, or

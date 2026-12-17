@@ -415,7 +415,7 @@ dependencies = [
 [[package]]
 name = "tui-core"
 version = "0.1.0"
-source = "git+https://github.com/roest1/tui-core?branch=main#6dd35c5a32ab5f68732dd0eaeb0da5c6505a389f"
+source = "git+https://github.com/roest1/tui-core?branch=feat%2Fmoving-rows#ff83e727e7df22feb6e0f3763968a759e60a1d9d"
 dependencies = [
  "base64",
  "crossterm",
