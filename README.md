@@ -1,0 +1,44 @@
+# tasks-tui
+
+`tasks`: what is slow on this Linux machine right now, and every program by the app it belongs to. A terminal UI, no root.
+
+![tasks on a made-up machine: the verdict on top, WezTerm opened into the programs running in it](docs/media/app.png)
+
+- **The top line is the verdict.** It says whether anything is kept waiting for CPU, memory or disk, who waits the most, and who uses the most. The measure is the kernel's own [pressure stall information](https://docs.kernel.org/accounting/psi.html), so a machine that is busy while nothing waits is not called slow.
+- **A terminal is not an answer.** The kernel counts everything started in a terminal as that terminal. Here it opens into what is running in it: a build, a Python script by its own name, each copy of a program by its folder and, if that is not enough, its terminal.
+- **A dash means not measured.** It is never shown as 0.
+
+| Column | What it is |
+| --- | --- |
+| cpu | 100% is one CPU kept busy, as `top` counts it |
+| wait | time its threads were ready to run and no CPU was free |
+| memory | its own, without what it shares with others |
+
+![A program opened into its processes, with one selected](docs/media/process.png)
+
+## What it cannot say
+
+- **It names who waits and who uses the most, not who caused it.** Showing the cause takes eBPF, which takes root.
+- **Disk use is only shown for your own processes.** Others hide theirs.
+- **A process that starts and ends between two readings, two seconds apart, is missed.**
+- **No verdict where the kernel does not measure pressure.** RHEL needs `psi=1` on the kernel's command line.
+
+GPU use is not built yet.
+
+## Install
+
+Needs Linux with cgroup v2 and a Rust toolchain.
+
+```bash
+cargo install --locked --git https://github.com/roest1/tasks-tui
+```
+
+`hjkl` moves, `enter` opens, `s` changes the sort, `/` filters, `ctrl-c` quits.
+
+## Develop
+
+`cargo test` runs the tests, and `CLAUDE.md` has what not to undo. `shots/check` plays every screen on a made-up machine (`shots/setup`) and compares the text with `shots/golden`; CI runs it. It needs a checkout of [roest1/tui-core](https://github.com/roest1/tui-core) beside this one, or its path as an argument. When a change to a screen is meant, `shots/check --update` rewrites the stored text for you to read and commit.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

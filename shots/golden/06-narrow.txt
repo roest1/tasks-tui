@@ -1,0 +1,24 @@
+● Slow: waiting for CPU 34% of the last 10 seconds · waiti…
+   app                                     cpu  wait memory
+   lighthouse     whole machine            97%        13.0G
+
+ [ ▾ WezTerm ]                            699%  672%   4.5G
+     ▸ claude pts/3 · dotfiles            551%  608%   2.0G
+     ▸ train.py · tides                   140%   59%   2.1G
+     wezterm-gui                            6%    4%   130M
+     ▸ claude pts/4 · dotfiles              1%     0   292M
+     ▸ github · lighthouse                  1%    1%    26M
+     ▸ theme · dotfiles                      0     0    20M
+     bash · ~     idle                       0     0     2M
+     wl-copy     detached                    0     0     1M
+   ▸ Browser                               62%   52%   1.2G
+   ▸ desktop services                      10%    8%   324M
+   ▸ system services                        3%    2%   225M
+   ▸ kernel                                 1%     –      –
+
+
+
+
+
+ l opens what is beside this
+ enter open · s sort: cpu · / filter · ctrl-c quit

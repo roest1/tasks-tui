@@ -1,0 +1,24 @@
+[package]
+name = "tasks"
+description = "What is slow on this machine right now, and every program by the app it belongs to."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/roest1/tasks-tui"
+
+[lib]
+name = "tasks"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tasks"
+path = "src/main.rs"
+
+[dependencies]
+# The same spec as every other tui-core user, so they resolve to one copy.
+tui-core = { git = "https://github.com/roest1/tui-core", branch = "main" }
+libc = "0.2"
+# The parsers behind the `procfs` crate, without its file access: every path
+# here is under a root a test or a screenshot can replace.
+procfs-core = { version = "0.18", default-features = false }

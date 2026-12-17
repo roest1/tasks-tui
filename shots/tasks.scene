@@ -1,0 +1,15 @@
+# The verdict, then a terminal opened into what runs in it, then a program
+# opened into its processes.
+size 130 34
+run tasks-world
+wait lighthouse
+shot 01-machine
+keys j<cr>
+shot 02-app
+keys j<cr>
+shot 03-program
+keys jjjjj
+shot 04-process
+keys gg
+keys s
+shot 05-by-wait

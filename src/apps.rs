@@ -1,0 +1,882 @@
+//! Processes, as the programs somebody started and the apps they run in.
+//!
+//! Where a process was started is the row ABOVE it, never the whole answer. A
+//! terminal is one app to the kernel, so a list by app alone says "WezTerm" for
+//! a build, an editor and a Python script. So: an app, the programs inside it,
+//! and the processes of each.
+
+use crate::collect::{Id, Proc, Sample, Unit};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+
+/// What something used between two samples. Percents are of one CPU, as `top`
+/// counts them, so a program on four CPUs is at 400.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Use {
+    pub cpu: f64,
+    pub wait: Option<f64>,
+    pub memory: u64,
+    /// Bytes a second.
+    pub disk: Option<f64>,
+}
+
+impl Use {
+    fn add(&mut self, other: &Use) {
+        let sum = |a: Option<f64>, b: Option<f64>| match (a, b) {
+            (None, None) => None,
+            (a, b) => Some(a.unwrap_or(0.0) + b.unwrap_or(0.0)),
+        };
+        self.cpu += other.cpu;
+        self.wait = sum(self.wait, other.wait);
+        self.memory += other.memory;
+        self.disk = sum(self.disk, other.disk);
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Process {
+    pub proc: Proc,
+    pub used: Use,
+    /// Steps below the program's first process.
+    pub depth: u16,
+}
+
+#[derive(Debug, Clone)]
+pub struct Program {
+    pub name: String,
+    /// The folder it was started in, for one on a terminal.
+    pub place: String,
+    /// The terminal, when the name and the folder are not enough.
+    pub tty: Option<String>,
+    /// The process that gives it its name and its identity.
+    pub main: Id,
+    /// A shell with nothing running in it.
+    pub idle_shell: bool,
+    /// Outlived what started it.
+    pub detached: bool,
+    pub used: Use,
+    /// Parents before children.
+    pub processes: Vec<Process>,
+}
+
+impl Program {
+    pub fn label(&self) -> String {
+        // The terminal before the folder: a narrow column cuts the end off, and
+        // where there is a terminal it is the part that tells two rows apart.
+        let mut s = self.name.clone();
+        if let Some(tty) = &self.tty {
+            s += &format!(" {tty}");
+        }
+        if !self.place.is_empty() {
+            s += &format!(" \u{b7} {}", self.place);
+        }
+        s
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct App {
+    pub name: String,
+    pub used: Use,
+    pub programs: Vec<Program>,
+    pub units: Vec<String>,
+}
+
+/// Which row of the top level a control group belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Home {
+    App(String),
+    /// systemd services, each of which is one program.
+    Services(&'static str),
+    Kernel,
+}
+
+pub const SYSTEM: &str = "system services";
+pub const DESKTOP: &str = "desktop services";
+pub const KERNEL: &str = "kernel";
+
+/// `names` turns an app's id into what its launcher calls it.
+pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> Vec<App> {
+    let used = usage(old, new, hz);
+    let mut homes: BTreeMap<Home, Vec<&Proc>> = BTreeMap::new();
+    for p in &new.procs {
+        let home = if p.kernel {
+            Home::Kernel
+        } else {
+            home(&p.unit)
+        };
+        homes.entry(home).or_default().push(p);
+    }
+    homes
+        .into_iter()
+        .map(|(home, procs)| {
+            let programs = match &home {
+                Home::App(_) => programs(&procs, &used),
+                Home::Services(_) => services(&procs, &used),
+                Home::Kernel => kernel(&procs, &used),
+            };
+            let mut total = Use::default();
+            programs.iter().for_each(|p| total.add(&p.used));
+            let mut units: Vec<String> = procs
+                .iter()
+                .filter(|p| !p.kernel)
+                .map(|p| p.unit.clone())
+                .collect();
+            units.sort();
+            units.dedup();
+            App {
+                name: match home {
+                    Home::App(id) => names.of(&id),
+                    Home::Services(name) => name.into(),
+                    Home::Kernel => KERNEL.into(),
+                },
+                used: total,
+                programs,
+                units,
+            }
+        })
+        .collect()
+}
+
+/// What each process used since `old`. One that started since then used all it
+/// ever has; one already there when the first sample was taken is not known yet
+/// and reads as nothing.
+fn usage(old: Option<&Sample>, new: &Sample, hz: u64) -> HashMap<Id, Use> {
+    let before: HashMap<Id, &Proc> = old
+        .map(|s| s.procs.iter().map(|p| (p.id, p)).collect())
+        .unwrap_or_default();
+    let secs = old.map_or(0.0, |o| new.at.duration_since(o.at).as_secs_f64());
+    let rate = |now: u64, was: Option<u64>, per: f64| {
+        if secs > 0.0 {
+            now.saturating_sub(was.unwrap_or(0)) as f64 / per / secs
+        } else {
+            0.0
+        }
+    };
+    new.procs
+        .iter()
+        .map(|p| {
+            let was = before.get(&p.id);
+            let used = Use {
+                cpu: rate(p.ticks, was.map(|w| w.ticks), hz as f64) * 100.0,
+                // A thread that ended takes its share of the sum with it.
+                wait: p
+                    .waited
+                    .map(|n| rate(n, was.and_then(|w| w.waited), 1e9) * 100.0),
+                memory: p.memory,
+                disk: p.disk.map(|n| rate(n, was.and_then(|w| w.disk), 1.0)),
+            };
+            (p.id, used)
+        })
+        .collect()
+}
+
+/// Bytes a second through the disks, for a control group.
+pub fn disk_rate(old: Option<&Sample>, new: &Sample, unit: &str) -> Option<f64> {
+    let old = old?;
+    let secs = new.at.duration_since(old.at).as_secs_f64();
+    let of = |s: &Sample| s.units.get(unit).and_then(|u: &Unit| u.disk);
+    (secs > 0.0).then_some(())?;
+    Some(of(new)?.saturating_sub(of(old)?) as f64 / secs)
+}
+
+fn home(unit: &str) -> Home {
+    // The first scope or service on the way down. An app may make groups of its
+    // own below it. `user@1000.service` only holds the user's own systemd.
+    let part = unit
+        .split('/')
+        .find(|p| (p.ends_with(".scope") || p.ends_with(".service")) && !p.starts_with("user@"));
+    let Some(part) = part else {
+        return Home::Services(SYSTEM);
+    };
+    let (stem, kind) = part.rsplit_once('.').unwrap_or((part, ""));
+    if let Some(id) = app_id(stem, kind) {
+        return Home::App(id);
+    }
+    let mine = unit.starts_with("/user.slice/") && unit.contains("/user@");
+    match kind {
+        "scope" if stem.starts_with("session-") => Home::App("login session".into()),
+        "scope" if stem != "init" => Home::App(container(stem).unwrap_or(stem.into())),
+        _ if mine => Home::Services(DESKTOP),
+        _ => Home::Services(SYSTEM),
+    }
+}
+
+/// The app's id in a name made by the rules a desktop follows:
+/// `app[-launcher]-ID-RANDOM.scope` or `app[-launcher]-ID[@RANDOM].service`,
+/// with any dash of the id's own written `\x2d`.
+fn app_id(stem: &str, kind: &str) -> Option<String> {
+    let rest = stem.strip_prefix("app-")?;
+    let mut parts: Vec<&str> = match kind {
+        "scope" => rest.rsplit_once('-')?.0,
+        _ => rest.split('@').next()?,
+    }
+    .split('-')
+    .collect();
+    let id = parts.pop().filter(|id| !id.is_empty())?;
+    Some(unescape(id))
+}
+
+fn unescape(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(at) = rest.find("\\x") {
+        out.push_str(&rest[..at]);
+        let code = rest
+            .get(at + 2..at + 4)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+            .filter(|b| (0x20..0x7f).contains(b));
+        match code {
+            Some(b) => {
+                out.push(b as char);
+                rest = &rest[at + 4..];
+            }
+            None => {
+                out.push_str("\\x");
+                rest = &rest[at + 2..];
+            }
+        }
+    }
+    out + rest
+}
+
+fn container(stem: &str) -> Option<String> {
+    let hash = stem
+        .strip_prefix("libpod-")
+        .or_else(|| stem.strip_prefix("docker-"))?;
+    Some(format!("container {}", hash.get(..12).unwrap_or(hash)))
+}
+
+/// One program for each service, named for it.
+fn services(procs: &[&Proc], used: &HashMap<Id, Use>) -> Vec<Program> {
+    let mut by_unit: BTreeMap<&str, Vec<&Proc>> = BTreeMap::new();
+    for p in procs {
+        by_unit.entry(&p.unit).or_default().push(p);
+    }
+    by_unit
+        .into_iter()
+        .map(|(unit, members)| {
+            let tree = Tree::of(&members);
+            let mut all = Vec::new();
+            tree.roots.iter().for_each(|r| tree.below(r, 0, &mut all));
+            let last = unit.rsplit('/').next().unwrap_or_default();
+            let name = match last.strip_suffix(".service") {
+                // `dbus-:1.2-org.example.Thing@0` and `org.example.Thing@user`
+                // are addresses. What runs there has a shorter name.
+                Some(stem) if !stem.starts_with("dbus-:") && stem.matches('.').count() < 2 => {
+                    unescape(stem)
+                }
+                _ => name(all[0].0).0,
+            };
+            program(name, String::new(), all[0].0.id, &all, used)
+        })
+        .collect()
+}
+
+fn kernel(procs: &[&Proc], used: &HashMap<Id, Use>) -> Vec<Program> {
+    procs
+        .iter()
+        .map(|p| program(p.comm.clone(), String::new(), p.id, &[(p, 0)], used))
+        .collect()
+}
+
+fn program(
+    name: String,
+    place: String,
+    main: Id,
+    members: &[(&Proc, u16)],
+    used: &HashMap<Id, Use>,
+) -> Program {
+    let mut total = Use::default();
+    let processes = members
+        .iter()
+        .map(|&(p, depth)| {
+            let used = used.get(&p.id).copied().unwrap_or_default();
+            total.add(&used);
+            Process {
+                proc: p.clone(),
+                used,
+                depth,
+            }
+        })
+        .collect();
+    Program {
+        name,
+        place,
+        tty: None,
+        main,
+        idle_shell: false,
+        detached: false,
+        used: total,
+        processes,
+    }
+}
+
+/// The processes of one app, by who started whom.
+struct Tree<'a> {
+    roots: Vec<&'a Proc>,
+    children: HashMap<i32, Vec<&'a Proc>>,
+}
+
+impl<'a> Tree<'a> {
+    fn of(procs: &[&'a Proc]) -> Self {
+        let mut sorted = procs.to_vec();
+        sorted.sort_by_key(|p| (p.id.1, p.id.0));
+        let here: HashSet<i32> = sorted.iter().map(|p| p.id.0).collect();
+        let mut tree = Self {
+            roots: Vec::new(),
+            children: HashMap::new(),
+        };
+        for p in sorted {
+            if here.contains(&p.ppid) && p.ppid != p.id.0 {
+                tree.children.entry(p.ppid).or_default().push(p);
+            } else {
+                tree.roots.push(p);
+            }
+        }
+        tree
+    }
+
+    fn children(&self, p: &Proc) -> &[&'a Proc] {
+        self.children.get(&p.id.0).map_or(&[], Vec::as_slice)
+    }
+
+    fn below(&self, p: &'a Proc, depth: u16, out: &mut Vec<(&'a Proc, u16)>) {
+        out.push((p, depth));
+        for c in self.children(p) {
+            self.below(c, depth + 1, out);
+        }
+    }
+}
+
+/// The programs of an app.
+///
+/// A child is a program of its own when a person started it: the first process
+/// on a terminal, or what a shell waiting at a prompt was told to run. Anything
+/// else is its parent's helper.
+fn programs(procs: &[&Proc], used: &HashMap<Id, Use>) -> Vec<Program> {
+    let tree = Tree::of(procs);
+    let mut out = Vec::new();
+    let mut leaders: HashSet<&str> = HashSet::new();
+    for root in &tree.roots {
+        // The oldest in a group is what the launcher started. A later one lost
+        // its parent.
+        let detached = !leaders.insert(&root.unit);
+        walk(&tree, root, Vec::new(), detached, used, &mut out);
+    }
+    distinguish(&mut out);
+    out
+}
+
+/// `shells` are the prompts above `p`, folded into the first thing they run.
+fn walk<'a>(
+    tree: &Tree<'a>,
+    p: &'a Proc,
+    mut shells: Vec<(&'a Proc, u16)>,
+    detached: bool,
+    used: &HashMap<Id, Use>,
+    out: &mut Vec<Program>,
+) {
+    let (label, kind) = name(p);
+    if kind == Kind::Prompt {
+        shells.push((p, shells.len() as u16));
+        let kids = tree.children(p);
+        if kids.is_empty() {
+            let mut row = program(label, place(p), p.id, &shells, used);
+            row.idle_shell = true;
+            row.detached = detached;
+            out.push(row);
+        }
+        for kid in kids {
+            walk(tree, kid, std::mem::take(&mut shells), detached, used, out);
+        }
+        return;
+    }
+    let base = shells.len() as u16;
+    let mut mine = shells;
+    let mut own = Vec::new();
+    helpers(tree, p, base, &mut mine, &mut own);
+    let mut row = program(label, place(p), p.id, &mine, used);
+    row.detached = detached;
+    out.push(row);
+    for kid in own {
+        walk(tree, kid, Vec::new(), false, used, out);
+    }
+}
+
+/// `p` and everything under it that is its own, with what is not left in `own`.
+fn helpers<'a>(
+    tree: &Tree<'a>,
+    p: &'a Proc,
+    depth: u16,
+    mine: &mut Vec<(&'a Proc, u16)>,
+    own: &mut Vec<&'a Proc>,
+) {
+    mine.push((p, depth));
+    for kid in tree.children(p) {
+        if kid.tty.is_some() && kid.tty != p.tty {
+            own.push(kid);
+        } else {
+            helpers(tree, kid, depth + 1, mine, own);
+        }
+    }
+}
+
+/// The folder a program on a terminal was started in.
+fn place(p: &Proc) -> String {
+    let (Some(_), Some(cwd)) = (&p.tty, &p.cwd) else {
+        return String::new();
+    };
+    if std::env::var_os("HOME").is_some_and(|h| Path::new(&h) == cwd) {
+        return "~".into();
+    }
+    match cwd.file_name() {
+        Some(n) => n.to_string_lossy().into_owned(),
+        None => "/".into(),
+    }
+}
+
+/// The terminal too, for programs a name and a folder leave alike.
+fn distinguish(programs: &mut [Program]) {
+    let mut seen: HashMap<(String, String), usize> = HashMap::new();
+    for p in programs.iter() {
+        *seen.entry((p.name.clone(), p.place.clone())).or_default() += 1;
+    }
+    for p in programs {
+        if seen[&(p.name.clone(), p.place.clone())] > 1 {
+            let main = p.processes.iter().find(|q| q.proc.id == p.main);
+            p.tty = main.and_then(|m| m.proc.tty.clone());
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A shell a person types at.
+    Prompt,
+    Other,
+}
+
+/// What to call a process, and whether it is a shell's prompt.
+pub fn name(p: &Proc) -> (String, Kind) {
+    let arg0 = p.args.first().map(String::as_str).unwrap_or_default();
+    let program = base(arg0).trim_start_matches('-');
+    let shell = |n: &str| matches!(n, "bash" | "zsh" | "fish" | "sh" | "dash" | "ksh");
+    if shell(&p.comm) {
+        return match script(&p.args[1.min(p.args.len())..], &[]) {
+            Run::File(f) => (f, Kind::Other),
+            Run::Code => (format!("{} -c", p.comm), Kind::Other),
+            Run::Nothing if p.tty.is_some() => (p.comm.clone(), Kind::Prompt),
+            Run::Nothing => (p.comm.clone(), Kind::Other),
+        };
+    }
+    // The flags that take the next word, which is then not the script.
+    let takes: Option<&[&str]> = if program.starts_with("python") {
+        Some(&["-W", "-X", "--check-hash-based-pycs"])
+    } else if matches!(program, "node" | "bun" | "deno") {
+        Some(&["-r", "--require", "--import", "--loader", "-C", "--cwd"])
+    } else if matches!(program, "perl" | "ruby") {
+        Some(&["-I"])
+    } else {
+        None
+    };
+    // Only while it still calls itself that: a program can rename itself, and
+    // one that did knows better.
+    if let Some(takes) = takes.filter(|_| interprets(program, &p.comm)) {
+        match script(&p.args[1..], takes) {
+            Run::File(f) => return (f, Kind::Other),
+            Run::Code => return (format!("{program} -c"), Kind::Other),
+            Run::Nothing => return (program.into(), Kind::Other),
+        }
+    }
+    // The kernel keeps 15 bytes of a name, and the command line has the rest.
+    if p.comm.len() == 15 && program.starts_with(&p.comm) {
+        return (program.into(), Kind::Other);
+    }
+    (p.comm.clone(), Kind::Other)
+}
+
+/// `python3` is started as a link to `python3.14`, and node's main thread
+/// calls itself `MainThread`.
+fn interprets(program: &str, comm: &str) -> bool {
+    comm == "MainThread" || comm.starts_with(program) || program.starts_with(comm)
+}
+
+enum Run {
+    File(String),
+    /// Told what to do on the command line itself.
+    Code,
+    Nothing,
+}
+
+fn script(args: &[String], takes: &[&str]) -> Run {
+    let mut args = args.iter().map(String::as_str);
+    while let Some(a) = args.next() {
+        match a {
+            "-c" | "-e" | "-p" | "--eval" | "--print" => return Run::Code,
+            // Shells take letters together: `bash -lc '…'`.
+            _ if a.starts_with('-') && !a.starts_with("--") && a.ends_with('c') && a.len() < 5 => {
+                return Run::Code
+            }
+            "-m" | "run" => {
+                if let Some(next) = args.next() {
+                    return Run::File(base(next).into());
+                }
+            }
+            _ if takes.contains(&a) => {
+                args.next();
+            }
+            _ if a.starts_with('-') || a.is_empty() => {}
+            _ => return Run::File(script_name(a)),
+        }
+    }
+    Run::Nothing
+}
+
+/// A file's name, with its folder's when the name alone says nothing.
+fn script_name(path: &str) -> String {
+    let file = base(path);
+    let vague = matches!(
+        file,
+        "index.js" | "main.js" | "cli.js" | "index.mjs" | "cli.mjs" | "main.py" | "__main__.py"
+    );
+    let dir = Path::new(path).parent().and_then(|d| d.file_name());
+    match dir.filter(|_| vague) {
+        Some(d) => format!("{}/{file}", d.to_string_lossy()),
+        None => file.into(),
+    }
+}
+
+fn base(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// What apps call themselves, from the files their launchers are made of.
+#[derive(Default)]
+pub struct Names {
+    dirs: Vec<std::path::PathBuf>,
+    known: HashMap<String, String>,
+}
+
+impl Names {
+    pub fn of_this_machine() -> Self {
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let mut dirs = Vec::new();
+        if let Some(home) = home {
+            dirs.push(home.join(".local/share/applications"));
+            dirs.push(home.join(".local/share/flatpak/exports/share/applications"));
+        }
+        for d in [
+            "/usr/local/share/applications",
+            "/usr/share/applications",
+            "/var/lib/flatpak/exports/share/applications",
+        ] {
+            dirs.push(d.into());
+        }
+        Self::in_dirs(dirs)
+    }
+
+    pub fn in_dirs(dirs: Vec<std::path::PathBuf>) -> Self {
+        Self {
+            dirs,
+            known: HashMap::new(),
+        }
+    }
+
+    fn of(&mut self, id: &str) -> String {
+        if let Some(name) = self.known.get(id) {
+            return name.clone();
+        }
+        let name = self
+            .dirs
+            .iter()
+            .filter_map(|d| std::fs::read_to_string(d.join(format!("{id}.desktop"))).ok())
+            .find_map(|t| launcher_name(&t))
+            .unwrap_or_else(|| short(id));
+        self.known.insert(id.into(), name.clone());
+        name
+    }
+}
+
+/// `Name=` of the launcher itself, and not of one of its extra actions.
+fn launcher_name(text: &str) -> Option<String> {
+    text.lines()
+        .skip_while(|l| l.trim() != "[Desktop Entry]")
+        .skip(1)
+        .take_while(|l| !l.starts_with('['))
+        .find_map(|l| l.strip_prefix("Name="))
+        .map(|n| n.trim().chars().filter(|c| !c.is_control()).collect())
+        .filter(|n: &String| !n.is_empty())
+}
+
+/// `org.example.Reader` without a launcher to ask.
+fn short(id: &str) -> String {
+    match id.matches('.').count() {
+        0 | 1 => id.into(),
+        _ => id.rsplit('.').next().unwrap_or(id).into(),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::collect::{Pressure, Sample};
+    use std::time::{Duration, Instant};
+
+    pub const TERM: &str =
+        "/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-org.example.Term-100.scope";
+
+    pub fn proc(pid: i32, ppid: i32, args: &[&str]) -> Proc {
+        let comm = base(args[0]).trim_start_matches('-');
+        Proc {
+            id: (pid, pid as u64),
+            ppid,
+            comm: comm.chars().take(15).collect(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            unit: TERM.into(),
+            ..Proc::default()
+        }
+    }
+
+    pub fn on(mut p: Proc, tty: &str, cwd: &str) -> Proc {
+        p.tty = Some(tty.into());
+        p.cwd = Some(cwd.into());
+        p
+    }
+
+    pub fn sample(at: Instant, procs: Vec<Proc>) -> Sample {
+        Sample {
+            at,
+            host: "lighthouse".into(),
+            cpus: 4,
+            busy: 0,
+            ticks: 0,
+            memory_total: 0,
+            memory_available: 0,
+            pressure: Pressure::default(),
+            units: HashMap::new(),
+            procs,
+        }
+    }
+
+    fn rows(procs: Vec<Proc>) -> Vec<String> {
+        let s = sample(Instant::now(), procs);
+        let apps = group(None, &s, 100, &mut Names::default());
+        assert_eq!(apps.len(), 1, "{apps:?}");
+        let show = |p: &Program| {
+            let mark = if p.idle_shell { " idle" } else { "" };
+            let gone = if p.detached { " detached" } else { "" };
+            let n = p.processes.len();
+            format!("{}|{n}{mark}{gone}", p.label())
+        };
+        apps[0].programs.iter().map(show).collect()
+    }
+
+    /// The list this was asked for: a terminal is not the answer to "what is
+    /// running", only to where.
+    #[test]
+    fn a_terminal_opens_into_what_runs_in_it() {
+        let got = rows(vec![
+            proc(100, 1, &["/usr/bin/term-gui"]),
+            proc(101, 100, &["term-helper"]),
+            on(proc(110, 100, &["-bash"]), "pts/0", "/src/app"),
+            on(proc(111, 110, &["github"]), "pts/0", "/src/app"),
+            on(proc(120, 100, &["bash"]), "pts/1", "/src/ml"),
+            on(
+                proc(121, 120, &["python3", "-u", "lib/train.py", "--x"]),
+                "pts/1",
+                "/src/ml",
+            ),
+            on(proc(122, 121, &["python3", "lib/train.py"]), "pts/1", "/"),
+            on(proc(130, 100, &["bash"]), "pts/2", "/src/app"),
+        ]);
+        assert_eq!(
+            got,
+            [
+                "term-gui|2",
+                "github \u{b7} app|2",
+                "train.py \u{b7} ml|3",
+                "bash \u{b7} app|1 idle"
+            ]
+        );
+    }
+
+    #[test]
+    fn two_alike_are_told_apart_by_terminal() {
+        let got = rows(vec![
+            on(proc(110, 1, &["claude"]), "pts/0", "/src/app"),
+            on(proc(120, 110, &["claude"]), "pts/1", "/src/app"),
+            on(proc(130, 110, &["claude"]), "pts/2", "/src/other"),
+        ]);
+        assert_eq!(
+            got,
+            [
+                "claude pts/0 \u{b7} app|1",
+                "claude pts/1 \u{b7} app|1",
+                "claude \u{b7} other|1"
+            ]
+        );
+    }
+
+    #[test]
+    fn what_a_program_runs_for_itself_is_its_helper() {
+        let got = rows(vec![
+            on(proc(110, 1, &["bash"]), "pts/0", "/src"),
+            on(proc(111, 110, &["claude"]), "pts/0", "/src"),
+            proc(112, 111, &["bash", "-c", "make"]),
+            proc(113, 112, &["make"]),
+        ]);
+        assert_eq!(got, ["claude \u{b7} src|4"]);
+    }
+
+    /// Two jobs under one prompt: the shell is counted once.
+    #[test]
+    fn a_shell_folds_into_the_first_of_its_jobs() {
+        let got = rows(vec![
+            on(proc(110, 1, &["bash"]), "pts/0", "/src"),
+            on(proc(111, 110, &["make"]), "pts/0", "/src"),
+            on(proc(112, 110, &["vim"]), "pts/0", "/src"),
+        ]);
+        assert_eq!(got, ["make \u{b7} src|2", "vim \u{b7} src|1"]);
+    }
+
+    #[test]
+    fn one_that_lost_its_parent_stays_in_its_app() {
+        let got = rows(vec![
+            proc(100, 1, &["term-gui"]),
+            proc(140, 1, &["wl-copy"]),
+        ]);
+        assert_eq!(got, ["term-gui|1", "wl-copy|1 detached"]);
+    }
+
+    #[test]
+    fn a_script_is_named_and_not_what_runs_it() {
+        let named = |args: &[&str]| name(&proc(1, 0, args)).0;
+        assert_eq!(named(&["python3", "-X", "dev", "/a/train.py"]), "train.py");
+        assert_eq!(named(&["python3", "-m", "http.server"]), "http.server");
+        assert_eq!(named(&["python3", "-c", "x"]), "python3 -c");
+        assert_eq!(named(&["python3"]), "python3");
+        assert_eq!(named(&["node", "/x/vite/cli.js"]), "vite/cli.js");
+        assert_eq!(named(&["bun", "run", "dev"]), "dev");
+        assert_eq!(named(&["bash", "./deploy.sh", "now"]), "deploy.sh");
+        assert_eq!(named(&["bash", "-lc", "x y"]), "bash -c");
+        assert_eq!(
+            named(&["/usr/libexec/gnome-calendar-service"]),
+            "gnome-calendar-service"
+        );
+        let mut renamed = proc(1, 0, &["node", "/x/server.js"]);
+        renamed.comm = "my-server".into();
+        assert_eq!(name(&renamed).0, "my-server");
+    }
+
+    #[test]
+    fn a_control_group_says_whose_it_is() {
+        let user = "/user.slice/user-1000.slice/user@1000.service";
+        let app = |id: &str| Home::App(id.into());
+        for (unit, want) in [
+            (TERM.to_string(), app("org.example.Term")),
+            (
+                format!("{user}/app.slice/app-slack-77.scope/sub"),
+                app("slack"),
+            ),
+            (
+                format!("{user}/app.slice/app-gnome-my\\x2dapp-9.scope"),
+                app("my-app"),
+            ),
+            (
+                format!("{user}/app.slice/app-org.example.Files@ab12.service"),
+                app("org.example.Files"),
+            ),
+            (
+                format!("{user}/session.slice/pipewire.service"),
+                Home::Services(DESKTOP),
+            ),
+            (format!("{user}/init.scope"), Home::Services(DESKTOP)),
+            ("/system.slice/sshd.service".into(), Home::Services(SYSTEM)),
+            ("/init.scope".into(), Home::Services(SYSTEM)),
+            (String::new(), Home::Services(SYSTEM)),
+            (
+                "/user.slice/user-1000.slice/session-3.scope".into(),
+                app("login session"),
+            ),
+            (
+                "/machine.slice/libpod-0123456789abcdef.scope".into(),
+                app("container 0123456789ab"),
+            ),
+        ] {
+            assert_eq!(home(&unit), want, "{unit}");
+        }
+    }
+
+    #[test]
+    fn an_app_goes_by_its_launchers_name() {
+        let text =
+            "[Desktop Entry]\nType=Application\nName=The Term\n[Desktop Action x]\nName=No\n";
+        assert_eq!(launcher_name(text).as_deref(), Some("The Term"));
+        assert_eq!(launcher_name("[Desktop Action x]\nName=No\n"), None);
+        assert_eq!(short("org.example.Term"), "Term");
+        assert_eq!(short("slack"), "slack");
+    }
+
+    #[test]
+    fn a_rate_is_since_the_last_sample() {
+        let t0 = Instant::now();
+        let mut old = proc(100, 1, &["a"]);
+        (old.ticks, old.waited, old.disk) = (1000, Some(5_000_000_000), None);
+        let mut now = old.clone();
+        (now.ticks, now.waited) = (1100, Some(6_000_000_000));
+        let mut fresh = proc(200, 100, &["b"]);
+        fresh.ticks = 50;
+        // The pid of the first, started later: not the same process.
+        let mut reused = old.clone();
+        (reused.id, reused.ticks) = ((100, 999), 20);
+
+        let a = sample(t0, vec![old]);
+        let b = sample(t0 + Duration::from_secs(2), vec![now, fresh, reused]);
+        let used = usage(Some(&a), &b, 100);
+        assert_eq!(used[&(100, 100)].cpu, 50.0);
+        assert_eq!(used[&(100, 100)].wait, Some(50.0));
+        assert_eq!(used[&(100, 100)].disk, None);
+        assert_eq!(used[&(200, 200)].cpu, 25.0);
+        assert_eq!(used[&(100, 999)].cpu, 10.0);
+        assert_eq!(usage(None, &b, 100)[&(100, 100)].cpu, 0.0);
+    }
+
+    #[test]
+    fn a_service_goes_by_its_unit_unless_that_is_an_address() {
+        let at = |unit: &str, args: &[&str], pid| {
+            let mut p = proc(pid, 1, args);
+            p.unit = format!("/system.slice/{unit}");
+            p
+        };
+        let s = sample(
+            Instant::now(),
+            vec![
+                at("sshd.service", &["sshd-session"], 10),
+                at("dbus-:1.2-org.example.Files@0.service", &["files"], 11),
+                at("org.example.Shell@user.service", &["example-shell"], 12),
+            ],
+        );
+        let apps = group(None, &s, 100, &mut Names::default());
+        let mut names: Vec<&str> = apps[0].programs.iter().map(|p| &*p.name).collect();
+        names.sort();
+        assert_eq!(names, ["example-shell", "files", "sshd"]);
+    }
+
+    /// Nothing is lost and nothing is counted twice, whatever the shape.
+    #[test]
+    fn every_process_is_in_one_row() {
+        let s = crate::collect::Machine::this().sample();
+        let apps = group(None, &s, 100, &mut Names::default());
+        let mut seen: Vec<Id> = apps
+            .iter()
+            .flat_map(|a| &a.programs)
+            .flat_map(|p| &p.processes)
+            .map(|p| p.proc.id)
+            .collect();
+        seen.sort();
+        let mut all: Vec<Id> = s.procs.iter().map(|p| p.id).collect();
+        all.sort();
+        assert_eq!(seen, all);
+    }
+}

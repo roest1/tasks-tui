@@ -1,0 +1,6 @@
+# Too narrow for two columns: one at a time.
+size 60 24
+run tasks-world
+wait lighthouse
+keys j<cr>
+shot 06-narrow

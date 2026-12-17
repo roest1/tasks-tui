@@ -1,0 +1,34 @@
+● Slow: waiting for CPU 34% of the last 10 seconds · waiting most: WezTerm · using most: rustc, run by claude (WezTerm)
+   app                             cpu  wait memory │rustc in WezTerm
+   lighthouse     whole machine    97%        13.0G │
+                                                    │CPU         190% of one CPU
+   ▾ WezTerm                      699%  672%   4.5G │waiting     210% ready to run, no CPU free
+     ▾ claude pts/3 · dotfiles    551%  608%   2.0G │memory      640M of its own
+       bash     2040                 0     0     2M │disk        6M/s
+         claude     2041            4%    2%   320M │
+           bash -c     2042          0     0     2M │pid         2044
+             cargo     2043         2%    1%    60M │folder      ~/src/dotfiles
+             [ rustc ]   2044     190%  210%   640M │
+               rustc     2045     180%  190%   580M │started as
+               rustc     2046     175%  205%   410M │rustc --crate-name lighthouse
+     ▸ train.py · tides           140%   59%   2.1G │
+     wezterm-gui                    6%    4%   130M │
+     ▸ claude pts/4 · dotfiles      1%     0   292M │
+     ▸ github · lighthouse          1%    1%    26M │
+     ▸ theme · dotfiles              0     0    20M │
+     bash · ~     idle               0     0     2M │
+     wl-copy     detached            0     0     1M │
+   ▸ Browser                       62%   52%   1.2G │
+   ▸ desktop services              10%    8%   324M │
+   ▸ system services                3%    2%   225M │
+   ▸ kernel                         1%     –      – │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+ enter open · s sort: cpu · / filter · < collapse · ctrl-c quit
