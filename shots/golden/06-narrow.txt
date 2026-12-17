@@ -1,22 +1,22 @@
 ● Slow: waiting for CPU 34% of the last 10 seconds · waiti…
-   app                                     cpu  wait memory
-   lighthouse     whole machine            97%        13.0G
+   app                               cpu  wait memory   gpu
+   lighthouse     whole machine      97%        13.0G
+   RTX 6000 Ada #0                              40.3G   97%
+   RTX 6000 Ada #1                               9.0G   12%
 
- [ ▾ WezTerm ]                            699%  672%   4.5G
-     ▸ claude pts/3 · dotfiles            551%  608%   2.0G
-     ▸ train.py · tides                   140%   59%   2.1G
-     wezterm-gui                            6%    4%   130M
-     ▸ claude pts/4 · dotfiles              1%     0   292M
-     ▸ github · lighthouse                  1%    1%    26M
-     ▸ theme · dotfiles                      0     0    20M
-     bash · ~     idle                       0     0     2M
-     wl-copy     detached                    0     0     1M
-   ▸ Browser                               62%   52%   1.2G
-   ▸ desktop services                      10%    8%   324M
-   ▸ system services                        3%    2%   225M
-   ▸ kernel                                 1%     –      –
-
-
+ [ ▾ WezTerm ]                      699%  672%   4.5G  106%
+     ▸ claude pts/3 · dotfiles      551%  608%   2.0G     0
+     ▸ train.py · tides             140%   59%   2.1G  106%
+     wezterm-gui                      6%    4%   130M     0
+     ▸ claude pts/4 · dotfiles        1%     0   292M     0
+     ▸ github · lighthouse            1%    1%    26M     0
+     ▸ theme · dotfiles                0     0    20M     0
+     bash · ~     idle                 0     0     2M     0
+     wl-copy     detached              0     0     1M     0
+   ▸ Browser                         62%   52%   1.2G    1%
+   ▸ desktop services                10%    8%   324M    2%
+   ▸ system services                  3%    2%   225M     0
+   ▸ kernel                           1%     –      –     –
 
 
 

@@ -1,29 +1,29 @@
 ● Slow: waiting for CPU 34% of the last 10 seconds · waiting most: WezTerm · using most: rustc, run by claude (WezTerm)
-   app                             cpu  wait memory │claude in WezTerm
-   lighthouse     whole machine    97%        13.0G │
-                                                    │CPU         551% of one CPU
-   ▾ WezTerm                      699%  672%   4.5G │waiting     608% ready to run, no CPU free
-   [ ▾ claude pts/3 · dotfiles ]  551%  608%   2.0G │memory      2.0G of its own
-       bash     2040                 0     0     2M │disk        13M/s
-         claude     2041            4%    2%   320M │processes   7
-           bash -c     2042          0     0     2M │
-             cargo     2043         2%    1%    60M │pid         2041
-               rustc     2044     190%  210%   640M │terminal    pts/3
-               rustc     2045     180%  190%   580M │folder      ~/src/dotfiles
-               rustc     2046     175%  205%   410M │
-     ▸ train.py · tides           140%   59%   2.1G │started as
-     wezterm-gui                    6%    4%   130M │claude
-     ▸ claude pts/4 · dotfiles      1%     0   292M │
-     ▸ github · lighthouse          1%    1%    26M │
-     ▸ theme · dotfiles              0     0    20M │
-     bash · ~     idle               0     0     2M │
-     wl-copy     detached            0     0     1M │
-   ▸ Browser                       62%   52%   1.2G │
-   ▸ desktop services              10%    8%   324M │
-   ▸ system services                3%    2%   225M │
-   ▸ kernel                         1%     –      – │
-                                                    │
-                                                    │
+   app                             cpu memory   gpu │claude in WezTerm
+   lighthouse     whole machine    97%  13.0G       │
+   RTX 6000 Ada #0                      40.3G   97% │CPU         551% of one CPU
+   RTX 6000 Ada #1                       9.0G   12% │waiting     608% ready to run, no CPU free
+                                                    │memory      2.0G of its own
+   ▾ WezTerm                      699%   4.5G  106% │disk        13M/s
+   [ ▾ claude pts/3 · dotfiles ]  551%   2.0G     0 │processes   7
+       bash     2040                 0     2M     0 │
+         claude     2041            4%   320M     0 │pid         2041
+           bash -c     2042          0     2M     0 │terminal    pts/3
+             cargo     2043         2%    60M     0 │folder      ~/src/dotfiles
+               rustc     2044     190%   640M     0 │
+               rustc     2045     180%   580M     0 │started as
+               rustc     2046     175%   410M     0 │claude
+     ▸ train.py · tides           140%   2.1G  106% │
+     wezterm-gui                    6%   130M     0 │
+     ▸ claude pts/4 · dotfiles      1%   292M     0 │
+     ▸ github · lighthouse          1%    26M     0 │
+     ▸ theme · dotfiles              0    20M     0 │
+     bash · ~     idle               0     2M     0 │
+     wl-copy     detached            0     1M     0 │
+   ▸ Browser                       62%   1.2G    1% │
+   ▸ desktop services              10%   324M    2% │
+   ▸ system services                3%   225M     0 │
+   ▸ kernel                         1%      –     – │
                                                     │
                                                     │
                                                     │

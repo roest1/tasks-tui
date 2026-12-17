@@ -22,3 +22,4 @@ libc = "0.2"
 # The parsers behind the `procfs` crate, without its file access: every path
 # here is under a root a test or a screenshot can replace.
 procfs-core = { version = "0.18", default-features = false }
+nvml-wrapper = "0.13"

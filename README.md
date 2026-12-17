@@ -7,6 +7,7 @@
 - **The top line is the verdict.** It says whether anything is kept waiting for CPU, memory or disk, who waits the most, and who uses the most. The measure is the kernel's own [pressure stall information](https://docs.kernel.org/accounting/psi.html), so a machine that is busy while nothing waits is not called slow.
 - **A terminal is not an answer.** The kernel counts everything started in a terminal as that terminal. Here it opens into what is running in it: a build, a Python script by its own name, each copy of a program by its folder and, if that is not enough, its terminal.
 - **`x` ends a program.** It lists what would be ended, and opens on the choice that does nothing. Asking lets a program save first; forcing does not. The prompt a program was typed at is left alone, so ending a build does not close its terminal.
+- **Every NVIDIA and AMD card has a row,** with its load, memory, temperature, power and the programs on it. NVIDIA's library is looked for when `tasks` starts, so the same build runs on a machine without one.
 - **A dash means not measured.** It is never shown as 0.
 
 | Column | What it is |
@@ -14,6 +15,9 @@
 | cpu | 100% is one CPU kept busy, as `top` counts it |
 | wait | time its threads were ready to run and no CPU was free |
 | memory | its own, without what it shares with others |
+| gpu | 100% is one card kept busy; only on a machine with a card, where `wait` gives way when a name needs the room |
+
+![A card: its load over the last minutes and the programs on it](docs/media/card.png)
 
 ![A program opened into its processes, with one selected](docs/media/process.png)
 
@@ -24,7 +28,7 @@
 - **A process that starts and ends between two readings, two seconds apart, is missed.**
 - **No verdict where the kernel does not measure pressure.** RHEL needs `psi=1` on the kernel's command line.
 
-GPU use is not built yet.
+- **On an AMD card only your own programs are listed.** The card's totals are whole, and NVIDIA lists everybody's.
 
 ## Install
 

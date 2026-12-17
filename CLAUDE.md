@@ -11,6 +11,9 @@ hostnames.
   exists: something other than this TUI is meant to read a machine through it.
 - `src/apps.rs` — processes as programs, and programs as apps. `name` says what a process is
   called, `home` which app a control group is.
+- `src/gpu.rs` — the cards. NVIDIA through NVML, loaded at run time; AMD through `/sys` and
+  each process's open graphics files.
+- `src/draw.rs` — meters and charts, in characters.
 - `src/verdict.rs` — the top line.
 - `src/screen.rs` — the list.
 - `src/end.rs` — the question `x` asks, and the sending.
@@ -32,6 +35,13 @@ hostnames.
   reused, and the question can stand on the screen for an hour. Never `kill(pid)`.
 - **On a made-up machine nothing is sent** (`Tasks::real`): its pids are somebody's here.
 - **Ending opens on the row that does nothing,** and asks even for one process.
+- **NVML is loaded, never linked.** One build has to run on a machine with no NVIDIA card.
+- **An idle NVIDIA card has no samples for its processes.** Their load is 0 when the card's is
+  0, and not measured otherwise.
+- **Charts are characters, not pictures,** so they show over ssh and in any terminal. A meter
+  gets a mark only where there is a limit to be near: full is bad for waiting, and it is what
+  a card is for.
+- **`sshd` and its like are doors** (`apps::lets_in`): what they run is nobody's helper.
 - **The cursor is on a `Key`, not a row number.** The list is sorted again every two seconds,
   and a kept number would be another program each time.
 - **`SOME` and `SLOW` in `verdict.rs` came from a laptop:** 11% for a moment with its CPUs 5%
@@ -43,5 +53,5 @@ hostnames.
 
 ## Known
 
-- A reading took about 70 ms on a laptop with 660 processes (3.5% of one CPU at one every two
-  seconds), on the thread that draws. If that is ever felt, move it to another thread.
+- A reading took about 70 ms on a laptop with 660 processes (4% of one CPU at one every two
+  seconds, cards included), on the thread that draws. If that is ever felt, move it to another thread.

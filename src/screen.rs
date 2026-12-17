@@ -3,22 +3,15 @@
 
 use crate::apps::{group, App, Kind, Names, Process, Program, Use, DESKTOP, KERNEL, SYSTEM};
 use crate::collect::{Id, Machine, Pressure, Proc, Sample, Wait};
+use crate::draw::{colour, meter, History, BOLD, DIM, FAINT, GRN, GRY, OFF, RED, YEL};
 use crate::end::End;
-use crate::verdict::{judge, Verdict, SLOW, SOME, THINGS};
+use crate::gpu::{made_up, Cards, Gpu};
+use crate::verdict::{busiest, judge, Verdict, SLOW, THINGS};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tui_core::width::{pad, rpad, truncate, width};
 use tui_core::{Action, Flow, Pane, Row, Screen, Tick};
-
-const OFF: &str = "\x1b[0m";
-const BOLD: &str = "\x1b[1m";
-const DIM: &str = "\x1b[38;5;244m";
-const RED: u8 = 203;
-const YEL: u8 = 214;
-const GRN: u8 = 150;
-const GRY: u8 = 245;
-const FAINT: u8 = 240;
 
 /// Often enough to watch, seldom enough to read a number before it changes.
 const EVERY: Duration = Duration::from_secs(2);
@@ -28,6 +21,8 @@ const EVERY: Duration = Duration::from_secs(2);
 enum Key {
     Nothing,
     Machine,
+    /// By its place in the list, which the driver does not change.
+    Gpu(usize),
     App(String),
     Program(Id),
     Process(Id),
@@ -38,6 +33,7 @@ enum Sort {
     Cpu,
     Wait,
     Memory,
+    Gpu,
 }
 
 pub struct Tasks {
@@ -48,6 +44,8 @@ pub struct Tasks {
     now: Sample,
     apps: Vec<App>,
     verdict: Verdict,
+    cpu_history: History,
+    gpu_history: Vec<History>,
     sort: Sort,
     open: HashSet<Key>,
     /// The key of each row last handed out, and the one the cursor is on.
@@ -62,11 +60,13 @@ impl Tasks {
     pub fn of_this_machine() -> Self {
         let machine = Machine::this();
         let hz = machine.hz;
-        Self::reading(
-            Box::new(move || machine.sample()),
-            hz,
-            Names::of_this_machine(),
-        )
+        let mut cards = Cards::of_this_machine();
+        let read = move || {
+            let mut s = machine.sample();
+            s.gpus = cards.sample(&s.procs);
+            s
+        };
+        Self::reading(Box::new(read), hz, Names::of_this_machine())
     }
 
     /// A made-up machine: the first sample from `dir/0`, every later one from
@@ -76,18 +76,30 @@ impl Tasks {
         let at =
             |turn: &str| Machine::at(&dir.join(turn).join("proc"), &dir.join(turn).join("cgroup"));
         let (first, later, start) = (at("0"), at("1"), Instant::now());
+        let gpus = made_up(&dir.join("gpus"));
         let mut turn = 0;
         let read = move || {
             let mut s = if turn == 0 { &first } else { &later }.sample();
+            s.gpus = gpus.clone();
             s.at = start + Duration::from_secs(turn.min(1));
             turn += 1;
             s
         };
+        let past = std::fs::read_to_string(dir.join("history")).unwrap_or_default();
         let names = Names::in_dirs(vec![dir.join("applications")]);
         let mut tasks = Self::reading(Box::new(read), 100, names);
         // The two samples are all there is: a third would show a machine on
         // which nothing happens.
         tasks.real = false;
+        // A line of readings for the CPUs, then one for each card.
+        let mut past = past.lines().map(|l| {
+            let mut h = History::default();
+            let numbers = l.split_whitespace().filter_map(|n| n.parse().ok());
+            numbers.for_each(|n| h.push(n));
+            h
+        });
+        tasks.cpu_history = past.next().unwrap_or_default();
+        tasks.gpu_history = past.collect();
         tasks.refresh();
         tasks.due += Duration::from_secs(3600);
         tasks
@@ -103,6 +115,8 @@ impl Tasks {
             now,
             apps: Vec::new(),
             verdict: Verdict::Unknown,
+            cpu_history: History::default(),
+            gpu_history: Vec::new(),
             sort: Sort::Cpu,
             open: HashSet::new(),
             shown: Vec::new(),
@@ -120,6 +134,16 @@ impl Tasks {
         let next = (self.read)();
         self.old = Some(std::mem::replace(&mut self.now, next));
         self.due = Instant::now() + EVERY;
+        if let Some(cpu) = self.cpu() {
+            self.cpu_history.push(cpu);
+        }
+        self.gpu_history
+            .resize_with(self.now.gpus.len(), History::default);
+        for (h, g) in self.gpu_history.iter_mut().zip(&self.now.gpus) {
+            if let Some(load) = g.load {
+                h.push(load);
+            }
+        }
         self.arrange();
     }
 
@@ -139,8 +163,14 @@ impl Tasks {
                 Sort::Cpu => u.cpu.round() as u64,
                 Sort::Wait => u.wait.unwrap_or(0.0).round() as u64,
                 Sort::Memory => memory,
+                Sort::Gpu => u.gpu.unwrap_or(0.0).round() as u64,
             };
-            std::cmp::Reverse((first, memory))
+            // A model loaded and waiting holds a card without loading it.
+            let second = match by {
+                Sort::Gpu => u.gpu_memory.unwrap_or(0) >> 20,
+                _ => 0,
+            };
+            std::cmp::Reverse((first, second, memory))
         };
         self.apps
             .sort_by(|a, b| (rank(&a.used), &a.name).cmp(&(rank(&b.used), &b.name)));
@@ -202,7 +232,7 @@ impl Tasks {
     /// The question of ending what `key` is, or `None` where there is none.
     fn end(&self, key: &Key) -> Option<End> {
         let (app, name, mut procs): (&App, String, Vec<&Proc>) = match key {
-            Key::Nothing | Key::Machine => return None,
+            Key::Nothing | Key::Machine | Key::Gpu(_) => return None,
             Key::App(name) => {
                 let app = self.apps.iter().find(|a| &a.name == name)?;
                 let all = app.programs.iter().flat_map(|p| &p.processes);
@@ -260,8 +290,9 @@ impl Tasks {
     }
 }
 
-/// CPU, waiting and memory, each as wide on every row, so they are columns.
-fn columns(row: Row, used: &Use, known: bool) -> Row {
+/// CPU, waiting, memory and, on a machine with a card, GPU, each as wide on
+/// every row, so they are columns.
+fn columns(row: Row, used: &Use, known: bool, cards: bool) -> Row {
     let share = |n: Option<f64>, high: f64| match n.filter(|_| known) {
         None => (rpad("\u{2013}", 5), FAINT),
         Some(n) if n < 0.5 => (rpad("0", 5), FAINT),
@@ -272,9 +303,15 @@ fn columns(row: Row, used: &Use, known: bool) -> Row {
     };
     let (cpu, cpu_colour) = share(Some(used.cpu), 90.0);
     let (wait, wait_colour) = share(used.wait, 10.0);
-    row.badged(cpu, cpu_colour)
+    let row = row
+        .badged(cpu, cpu_colour)
         .badged(wait, wait_colour)
-        .badged(rpad(&bytes(used.memory), 6), GRY)
+        .badged(rpad(&bytes(used.memory), 6), GRY);
+    if !cards {
+        return row;
+    }
+    let (gpu, gpu_colour) = share(used.gpu, 90.0);
+    row.badged(gpu, gpu_colour)
 }
 
 fn bytes(n: u64) -> String {
@@ -288,21 +325,6 @@ fn bytes(n: u64) -> String {
     }
 }
 
-fn colour(index: u8, text: &str) -> String {
-    format!("\x1b[38;5;{index}m{text}{OFF}")
-}
-
-/// `percent` of `cells`, to an eighth of a cell.
-fn meter(percent: f64, cells: usize, index: u8) -> String {
-    const PART: [&str; 8] = [
-        "", "\u{258f}", "\u{258e}", "\u{258d}", "\u{258c}", "\u{258b}", "\u{258a}", "\u{2589}",
-    ];
-    let eighths = (percent.clamp(0.0, 100.0) / 100.0 * cells as f64 * 8.0).round() as usize;
-    let full = "\u{2588}".repeat(eighths / 8) + PART[eighths % 8];
-    let rest = "\u{00b7}".repeat(cells.saturating_sub(width(&full)));
-    format!("{}{}", colour(index, &full), colour(FAINT, &rest))
-}
-
 fn wait_lines(p: &Pressure, cols: u16) -> Vec<String> {
     let cells = (cols as usize).saturating_sub(40).clamp(6, 30);
     let mut out = vec![format!(
@@ -314,15 +336,10 @@ fn wait_lines(p: &Pressure, cols: u16) -> Vec<String> {
         out.push(match t.of(p) {
             None => format!("{}{DIM}not measured{OFF}", pad(t.word(), 12)),
             Some(Wait { s10, s60, s300 }) => {
-                let index = match s10 {
-                    n if n >= SLOW => RED,
-                    n if n >= SOME => YEL,
-                    _ => GRN,
-                };
                 format!(
                     "{}{} {:>4.0}%   {:>4.0}%   {:>4.0}%",
                     pad(t.word(), 12),
-                    meter(s10 as f64, cells, index),
+                    meter(s10 as f64, cells, Some(SLOW as f64)),
                     s10,
                     s60,
                     s300
@@ -361,7 +378,7 @@ fn use_lines(used: &Use, known: bool) -> Vec<String> {
         Some(n) if n < 1.0 => "none".into(),
         Some(n) => format!("{}/s", bytes(n as u64)),
     };
-    vec![
+    let mut out = vec![
         fact(
             "CPU",
             &format!("{} {DIM}of one CPU{OFF}", rate(Some(used.cpu), "%")),
@@ -378,7 +395,21 @@ fn use_lines(used: &Use, known: bool) -> Vec<String> {
             &format!("{} {DIM}of its own{OFF}", bytes(used.memory)),
         ),
         fact("disk", &rate(used.disk, "B")),
-    ]
+    ];
+    // Said where there is something to say: most programs never touch a card.
+    if used.gpu_memory.is_some_and(|n| n > 0) || used.gpu.is_some_and(|n| n > 0.0) {
+        let memory = used.gpu_memory.map_or("\u{2013}".into(), bytes);
+        let load = rate(used.gpu, "%");
+        out.push(fact(
+            "GPU",
+            &format!("{load} {DIM}of one card, holding{OFF} {memory}"),
+        ));
+    }
+    out
+}
+
+fn chart_cells(cols: u16) -> usize {
+    (cols as usize).saturating_sub(2).clamp(20, 60)
 }
 
 /// The width of the terminal, for the title, which is told nothing about it.
@@ -399,7 +430,7 @@ impl Screen for Tasks {
             Verdict::Unknown => GRY,
             Verdict::Fine => GRN,
             Verdict::Waiting { percent, .. } if *percent >= SLOW => RED,
-            Verdict::Waiting { .. } => YEL,
+            Verdict::Waiting { .. } | Verdict::Gpu { .. } => YEL,
         };
         let line = truncate(&self.verdict.line(), terminal_cells().saturating_sub(3));
         format!("{} {BOLD}{line}", colour(index, "\u{25cf}"))
@@ -407,6 +438,7 @@ impl Screen for Tasks {
 
     fn rows(&mut self) -> Vec<Row> {
         let known = self.old.is_some();
+        let cards = !self.now.gpus.is_empty();
         let mut rows = Vec::new();
         let mut keys = Vec::new();
         let mut put = |key: Key, row: Row| {
@@ -417,25 +449,39 @@ impl Screen for Tasks {
         let mut head = Row::leaf("app");
         head.selectable = false;
         let mark = |s: Sort| if s == self.sort { GRN } else { FAINT };
-        put(
-            Key::Nothing,
-            head.badged(rpad("cpu", 5), mark(Sort::Cpu))
-                .badged(rpad("wait", 5), mark(Sort::Wait))
-                .badged(rpad("memory", 6), mark(Sort::Memory)),
-        );
+        head = head
+            .badged(rpad("cpu", 5), mark(Sort::Cpu))
+            .badged(rpad("wait", 5), mark(Sort::Wait))
+            .badged(rpad("memory", 6), mark(Sort::Memory));
+        if cards {
+            head = head.badged(rpad("gpu", 5), mark(Sort::Gpu));
+        }
+        put(Key::Nothing, head);
         let cpu = match self.cpu() {
             Some(n) => format!("{n:.0}%"),
             None => "\u{2013}".into(),
         };
         let used = self.now.memory_total - self.now.memory_available.min(self.now.memory_total);
-        put(
-            Key::Machine,
-            Row::leaf(self.now.host.clone())
-                .detail("whole machine")
-                .badged(rpad(&cpu, 5), GRY)
+        let mut machine = Row::leaf(self.now.host.clone())
+            .detail("whole machine")
+            .badged(rpad(&cpu, 5), GRY)
+            .badged(rpad("", 5), GRY)
+            .badged(rpad(&bytes(used), 6), GRY);
+        if cards {
+            machine = machine.badged(rpad("", 5), GRY);
+        }
+        put(Key::Machine, machine);
+        for (i, g) in self.now.gpus.iter().enumerate() {
+            let load = g.load.map_or("\u{2013}".into(), |n| format!("{n:.0}%"));
+            let full = g.load.is_some_and(|n| n >= 90.0);
+            let memory = g.memory_used.map_or("\u{2013}".into(), bytes);
+            let row = Row::leaf(g.name.clone())
                 .badged(rpad("", 5), GRY)
-                .badged(rpad(&bytes(used), 6), GRY),
-        );
+                .badged(rpad("", 5), GRY)
+                .badged(rpad(&memory, 6), GRY)
+                .badged(rpad(&load, 5), if full { YEL } else { GRY });
+            put(Key::Gpu(i), row);
+        }
         put(Key::Nothing, Row::spacer());
 
         for app in &self.apps {
@@ -443,7 +489,7 @@ impl Screen for Tasks {
             let open = self.open.contains(&key);
             let mut row = Row::leaf(app.name.clone());
             (row.group, row.expanded) = (true, open);
-            put(key, columns(row, &app.used, known));
+            put(key, columns(row, &app.used, known, cards));
             if !open {
                 continue;
             }
@@ -472,7 +518,7 @@ impl Screen for Tasks {
                     if !notes.is_empty() {
                         row = row.detail(notes.join(" \u{b7} "));
                     }
-                    put(key, columns(row, &p.used, known));
+                    put(key, columns(row, &p.used, known, cards));
                 }
                 if !open {
                     continue;
@@ -481,11 +527,23 @@ impl Screen for Tasks {
                     let mut row = Row::leaf(crate::apps::name(&q.proc).0);
                     row.depth = if lone { 1 } else { 2 } + q.depth.min(6);
                     row = row.detail(q.proc.id.0.to_string());
-                    put(Key::Process(q.proc.id), columns(row, &q.used, known));
+                    put(Key::Process(q.proc.id), columns(row, &q.used, known, cards));
                 }
             }
         }
         self.shown = keys;
+        // Four columns leave a name little room, and a name that is cut loses
+        // its folder, which is what tells two sessions apart. Waiting goes
+        // first: the verdict and the pane say it too.
+        if cards {
+            let gives: &'static [&'static [usize]] = match self.sort {
+                Sort::Wait => &[&[2]],
+                _ => &[&[1]],
+            };
+            for row in rows.iter_mut().filter(|r| !r.badges.is_empty()) {
+                row.spare = gives;
+            }
+        }
         rows
     }
 
@@ -494,6 +552,7 @@ impl Screen for Tasks {
             Sort::Cpu => "cpu",
             Sort::Wait => "wait",
             Sort::Memory => "memory",
+            Sort::Gpu => "gpu",
         };
         format!("enter open \u{b7} x end \u{b7} s sort: {by} \u{b7} / filter")
     }
@@ -526,6 +585,17 @@ impl Screen for Tasks {
                     &format!("{} {DIM}of {}{OFF}", bytes(used), bytes(total)),
                 ));
                 out.push(fact("processes", &self.now.procs.len().to_string()));
+                out.push(String::new());
+                out.push(format!("{DIM}CPU over time{OFF}"));
+                out.extend(
+                    self.cpu_history
+                        .chart(chart_cells(cols), 4, EVERY.as_secs()),
+                );
+            }
+            Key::Gpu(i) => {
+                if let Some(g) = self.now.gpus.get(*i) {
+                    out.extend(self.card(g, self.gpu_history.get(*i), cols));
+                }
             }
             Key::App(name) => {
                 let Some(app) = self.apps.iter().find(|a| &a.name == name) else {
@@ -609,7 +679,8 @@ impl Screen for Tasks {
                 self.sort = match self.sort {
                     Sort::Cpu => Sort::Wait,
                     Sort::Wait => Sort::Memory,
-                    Sort::Memory => Sort::Cpu,
+                    Sort::Memory if !self.now.gpus.is_empty() => Sort::Gpu,
+                    Sort::Memory | Sort::Gpu => Sort::Cpu,
                 };
                 self.order();
                 Flow::Retarget
@@ -648,6 +719,97 @@ impl Screen for Tasks {
 }
 
 impl Tasks {
+    fn card(&self, g: &Gpu, history: Option<&History>, cols: u16) -> Vec<String> {
+        let mut out = vec![format!("{BOLD}{}{OFF}", g.name), String::new()];
+        let cells = (cols as usize).saturating_sub(40).clamp(6, 30);
+        let none = || format!("{DIM}not measured{OFF}");
+        let load = |n| format!("{} {n:.0}%", meter(n, cells, None));
+        out.push(fact("load", &g.load.map_or_else(none, load)));
+        let memory = match (g.memory_used, g.memory_total) {
+            (Some(used), Some(total)) if total > 0 => {
+                let bar = meter(used as f64 * 100.0 / total as f64, cells, None);
+                format!("{bar} {} {DIM}of {}{OFF}", bytes(used), bytes(total))
+            }
+            _ => none(),
+        };
+        out.push(fact("memory", &memory));
+        if let Some(t) = g.celsius {
+            out.push(fact("temperature", &format!("{t:.0} \u{b0}C")));
+        }
+        if let Some(w) = g.watts {
+            let of = g.watts_limit.map(|l| format!(" {DIM}of {l:.0} W{OFF}"));
+            out.push(fact(
+                "power",
+                &format!("{w:.0} W{}", of.unwrap_or_default()),
+            ));
+        }
+        if let Some(h) = history {
+            out.push(String::new());
+            out.push(format!("{DIM}load over time{OFF}"));
+            out.extend(h.chart(chart_cells(cols), 4, EVERY.as_secs()));
+        }
+        out.push(String::new());
+        let programs = self.on_card(g);
+        if programs.is_empty() {
+            out.push(format!("{DIM}no program on it{OFF}"));
+        } else {
+            out.push(format!(
+                "{DIM}{}{}{}{OFF}",
+                pad("program", 30),
+                rpad("gpu", 6),
+                rpad("memory", 8)
+            ));
+        }
+        for (name, load, memory) in programs {
+            let load = load.map_or("\u{2013}".into(), |n| format!("{n:.0}%"));
+            out.push(format!(
+                "{}{}{}",
+                pad(&truncate(&name, 29), 30),
+                rpad(&load, 6),
+                rpad(&memory.map_or("\u{2013}".into(), bytes), 8)
+            ));
+        }
+        if g.ours_only {
+            out.push(format!("{DIM}only your own programs show here{OFF}"));
+        }
+        out
+    }
+
+    /// The programs on a card, the one using the most first, then the one
+    /// holding the most.
+    fn on_card(&self, g: &Gpu) -> Vec<(String, Option<f64>, Option<u64>)> {
+        let mut out = Vec::new();
+        for (app, p) in self
+            .apps
+            .iter()
+            .flat_map(|a| a.programs.iter().map(move |p| (a, p)))
+        {
+            let mine = |pid| p.processes.iter().any(|q| q.proc.id.0 == pid);
+            let users: Vec<_> = g.users.iter().filter(|u| mine(u.pid)).collect();
+            if users.is_empty() {
+                continue;
+            }
+            // By memory, which is known even while the card is idle.
+            let holds = |q: &Process| {
+                let its = users.iter().filter(|u| u.pid == q.proc.id.0);
+                its.filter_map(|u| u.memory).sum::<u64>() as f64
+            };
+            let name = match busiest(p, holds) {
+                helper if helper != p.name => helper,
+                _ if app.programs.len() == 1 => app.name.clone(),
+                _ => p.label(),
+            };
+            out.push((
+                name,
+                users.iter().map(|u| u.load).sum(),
+                users.iter().map(|u| u.memory).sum(),
+            ));
+        }
+        let rank = |l: &Option<f64>| l.map_or(0, |l| l.round() as u64);
+        out.sort_by(|a, b| (rank(&b.1), b.2, &a.0).cmp(&(rank(&a.1), a.2, &b.0)));
+        out
+    }
+
     fn about(&self, q: &Process, cells: usize) -> Vec<String> {
         let p = &q.proc;
         let mut out = vec![fact("pid", &p.id.0.to_string())];
@@ -830,6 +992,67 @@ mod tests {
         assert!(matches!(s.on_action(Action::Key('x'), sel), Flow::Push(_)));
     }
 
+    /// Two cards, one full and one held by a model that is waiting.
+    #[test]
+    fn a_card_lists_the_programs_on_it() {
+        let t0 = Instant::now();
+        let mut turn = 0;
+        let read = move || {
+            turn += 1;
+            let procs = vec![
+                proc(100, 1, &["term"]),
+                on(proc(110, 100, &["train"]), "pts/0", "/src"),
+                on(proc(120, 100, &["serve"]), "pts/1", "/src"),
+            ];
+            let mut s = sample(t0 + Duration::from_secs(turn), procs);
+            let user = |pid, load, gb: u64| crate::gpu::User {
+                pid,
+                load: Some(load),
+                memory: Some(gb << 30),
+            };
+            s.gpus = vec![
+                Gpu {
+                    name: "Card #0".into(),
+                    load: Some(97.0),
+                    users: vec![user(110, 97.0, 20)],
+                    ..Gpu::default()
+                },
+                Gpu {
+                    name: "Card #1".into(),
+                    load: Some(0.0),
+                    users: vec![user(120, 0.0, 30), user(110, 0.0, 1)],
+                    ..Gpu::default()
+                },
+            ];
+            s
+        };
+        let mut s = Tasks::reading(Box::new(read), 100, Names::default());
+        s.refresh();
+        let pane = |s: &mut Tasks, label: &str| {
+            let sel = at(s, label);
+            let text = s.pane(sel, 80, 40).lines.join("\n");
+            tui_core::width::unstyled(&text).into_owned()
+        };
+        let first = pane(&mut s, "Card #0");
+        assert!(
+            first.contains("train") && !first.contains("serve"),
+            "{first}"
+        );
+        assert!(first.contains("not measured") && first.contains("97%"));
+        let second = pane(&mut s, "Card #1");
+        // Neither is loading it: the one holding more comes first.
+        assert!(second.find("serve") < second.find("train"), "{second}");
+        for _ in 0..3 {
+            s.on_action(Action::Key('s'), 1);
+        }
+        assert_eq!(s.sort, Sort::Gpu);
+        press(&mut s, Action::Open, "Term");
+        assert!(at(&mut s, "train") < at(&mut s, "serve"));
+        assert!(s.end(&Key::Gpu(0)).is_none());
+        s.on_action(Action::Key('s'), 1);
+        assert_eq!(s.sort, Sort::Cpu);
+    }
+
     #[test]
     fn every_row_has_a_pane_that_fits() {
         let mut s = screen(110);
@@ -847,11 +1070,7 @@ mod tests {
     }
 
     #[test]
-    fn a_meter_is_as_wide_as_it_was_told() {
-        for percent in [0.0, 1.0, 33.3, 99.9, 100.0, 250.0] {
-            let m = meter(percent, 10, GRN);
-            assert_eq!(width(&tui_core::width::unstyled(&m)), 10, "{percent}");
-        }
+    fn sizes_and_long_lines_are_made_to_fit() {
         assert_eq!(bytes(1536 << 20), "1.5G");
         assert_eq!(wrap("abcdefghij", 8), ["abcdefgh", "ij"]);
     }

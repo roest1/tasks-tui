@@ -8,8 +8,9 @@
 //! It names who WAITS, and beside that who uses the most. It never says that
 //! one caused the other, because nothing read here can show that.
 
-use crate::apps::{disk_rate, name, App, Program};
+use crate::apps::{disk_rate, name, App, Process, Program};
 use crate::collect::{Pressure, Sample, Wait};
+use crate::gpu::Gpu;
 use std::collections::HashMap;
 
 /// The share of the last ten seconds that is worth a word, and the share that
@@ -17,6 +18,8 @@ use std::collections::HashMap;
 /// its CPUs 5% busy.
 pub const SOME: f32 = 5.0;
 pub const SLOW: f32 = 20.0;
+/// A card this busy is what a program on it is waiting for.
+const FULL: f64 = 90.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Thing {
@@ -58,6 +61,15 @@ pub enum Verdict {
         /// Who is using the most of it.
         most: Option<String>,
     },
+    /// A card is full. Pressure does not cover them: a program that waits for
+    /// one is, to the kernel, asleep.
+    Gpu {
+        card: String,
+        percent: f64,
+        most: Option<String>,
+        /// Nothing waits for anything else, as far as was measured.
+        known: bool,
+    },
 }
 
 pub fn judge(old: Option<&Sample>, new: &Sample, apps: &[App]) -> Verdict {
@@ -66,10 +78,10 @@ pub fn judge(old: Option<&Sample>, new: &Sample, apps: &[App]) -> Verdict {
         .filter_map(|&t| t.of(&new.pressure).map(|w| (t, w.s10)))
         .max_by(|a, b| a.1.total_cmp(&b.1));
     let Some((thing, percent)) = worst else {
-        return Verdict::Unknown;
+        return full_card(new, apps, false).unwrap_or(Verdict::Unknown);
     };
     if percent < SOME {
-        return Verdict::Fine;
+        return full_card(new, apps, true).unwrap_or(Verdict::Fine);
     }
     Verdict::Waiting {
         thing,
@@ -77,6 +89,26 @@ pub fn judge(old: Option<&Sample>, new: &Sample, apps: &[App]) -> Verdict {
         hit: hit(new, apps, thing),
         most: most(old, new, apps, thing),
     }
+}
+
+fn full_card(new: &Sample, apps: &[App], known: bool) -> Option<Verdict> {
+    let load = |g: &Gpu| g.load.unwrap_or(0.0);
+    let full = new.gpus.iter().filter(|g| load(g) >= FULL);
+    let card = full.max_by(|a, b| load(a).total_cmp(&load(b)))?;
+    let programs = apps
+        .iter()
+        .flat_map(|a| a.programs.iter().map(move |p| (a, p)));
+    let load_of = |q: &Process| {
+        let mine = card.users.iter().filter(|u| u.pid == q.proc.id.0);
+        mine.filter_map(|u| u.load).sum::<f64>()
+    };
+    let on_it = |p: &Program| p.processes.iter().map(load_of).sum();
+    Some(Verdict::Gpu {
+        card: card.name.clone(),
+        percent: load(card),
+        most: top(programs.map(|(a, p)| (within(a, &busiest(p, load_of)), on_it(p)))),
+        known,
+    })
 }
 
 /// The app, or the one service of a pile of them, that waited the most.
@@ -90,16 +122,21 @@ fn hit(new: &Sample, apps: &[App], thing: Thing) -> Option<String> {
         }))
 }
 
+fn within(app: &App, name: &str) -> String {
+    match app.name.starts_with(name) {
+        true => app.name.clone(),
+        false => format!("{name} ({})", app.name),
+    }
+}
+
 fn most(old: Option<&Sample>, new: &Sample, apps: &[App], thing: Thing) -> Option<String> {
     let programs = apps
         .iter()
         .flat_map(|a| a.programs.iter().map(move |p| (a, p)));
-    let within = |a: &App, name: &str| match a.name == name {
-        true => name.to_string(),
-        false => format!("{name} ({})", a.name),
-    };
     match thing {
-        Thing::Cpu => top(programs.map(|(a, p)| (within(a, &busiest(p)), p.used.cpu))),
+        Thing::Cpu => {
+            top(programs.map(|(a, p)| (within(a, &busiest(p, |q| q.used.cpu)), p.used.cpu)))
+        }
         Thing::Memory => top(programs.map(|(a, p)| (within(a, &p.name), p.used.memory as f64))),
         // By control group: another user's processes hide their own disk use.
         Thing::Disk => top(apps
@@ -111,14 +148,15 @@ fn most(old: Option<&Sample>, new: &Sample, apps: &[App], thing: Thing) -> Optio
 
 /// The program, or the helper doing most of its work: a build that an editor
 /// or an agent started is the build's doing, and the row it is in is not.
-fn busiest(p: &Program) -> String {
+pub fn busiest(p: &Program, of: impl Fn(&Process) -> f64) -> String {
     let mut by_name: HashMap<String, f64> = HashMap::new();
     for q in &p.processes {
-        *by_name.entry(name(&q.proc).0).or_default() += q.used.cpu;
+        *by_name.entry(name(&q.proc).0).or_default() += of(q);
     }
+    let all: f64 = by_name.values().sum();
     let most = by_name.into_iter().max_by(|a, b| a.1.total_cmp(&b.1));
     match most {
-        Some((helper, cpu)) if helper != p.name && cpu > p.used.cpu / 2.0 => {
+        Some((helper, its)) if helper != p.name && its > all / 2.0 => {
             format!("{helper}, run by {}", p.name)
         }
         _ => p.name.clone(),
@@ -151,6 +189,23 @@ impl Verdict {
             Verdict::Unknown => "This kernel does not measure waiting, so there is no verdict \
                                  (psi=1 on its command line turns it on)"
                 .into(),
+            Verdict::Gpu {
+                card,
+                percent,
+                most,
+                known,
+            } => {
+                let but = if *known {
+                    "Nothing is waiting, but "
+                } else {
+                    ""
+                };
+                let mut s = format!("{but}{card} is {percent:.0}% busy");
+                if let Some(most) = most {
+                    s += &format!(" \u{b7} using most: {most}");
+                }
+                s
+            }
             Verdict::Fine => "Not slow: almost nothing is waiting".into(),
             Verdict::Waiting {
                 thing,
@@ -287,6 +342,38 @@ mod tests {
             "Slow: waiting for disk 50% of the last 10 seconds \
              \u{b7} waiting most: web \u{b7} using most: db"
         );
+    }
+
+    #[test]
+    fn a_full_card_is_said_when_nothing_else_is_short() {
+        use crate::gpu::User;
+        let say = |cpu: Option<Wait>, load: f64| {
+            let p = Pressure {
+                cpu,
+                ..Pressure::default()
+            };
+            let (a, mut b) = world(p, p);
+            b.gpus = vec![Gpu {
+                name: "Card".into(),
+                load: Some(load),
+                users: vec![User {
+                    pid: 111,
+                    load: Some(load),
+                    memory: None,
+                }],
+                ..Gpu::default()
+            }];
+            let apps = group(Some(&a), &b, 100, &mut Names::default());
+            judge(Some(&a), &b, &apps).line()
+        };
+        let full = "Card is 97% busy \u{b7} using most: cargo (Term)";
+        assert_eq!(
+            say(wait(1.0), 97.0),
+            format!("Nothing is waiting, but {full}")
+        );
+        assert_eq!(say(None, 97.0), full);
+        assert!(say(wait(1.0), 50.0).starts_with("Not slow"));
+        assert!(say(wait(40.0), 97.0).starts_with("Slow: waiting for CPU"));
     }
 
     #[test]
