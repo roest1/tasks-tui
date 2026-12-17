@@ -31,4 +31,4 @@
                                                     │
                                                     │
                                                     │
- enter open · s sort: cpu · / filter · < collapse · ctrl-c quit
+ enter open · x end · s sort: cpu · / filter · < collapse · ctrl-c quit

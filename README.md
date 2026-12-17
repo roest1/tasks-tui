@@ -6,6 +6,7 @@
 
 - **The top line is the verdict.** It says whether anything is kept waiting for CPU, memory or disk, who waits the most, and who uses the most. The measure is the kernel's own [pressure stall information](https://docs.kernel.org/accounting/psi.html), so a machine that is busy while nothing waits is not called slow.
 - **A terminal is not an answer.** The kernel counts everything started in a terminal as that terminal. Here it opens into what is running in it: a build, a Python script by its own name, each copy of a program by its folder and, if that is not enough, its terminal.
+- **`x` ends a program.** It lists what would be ended, and opens on the choice that does nothing. Asking lets a program save first; forcing does not. The prompt a program was typed at is left alone, so ending a build does not close its terminal.
 - **A dash means not measured.** It is never shown as 0.
 
 | Column | What it is |
@@ -33,7 +34,7 @@ Needs Linux with cgroup v2 and a Rust toolchain.
 cargo install --locked --git https://github.com/roest1/tasks-tui
 ```
 
-`hjkl` moves, `enter` opens, `s` changes the sort, `/` filters, `ctrl-c` quits.
+`hjkl` moves, `enter` opens, `x` ends what the cursor is on after asking how, `s` changes the sort, `/` filters, `ctrl-c` quits.
 
 ## Develop
 

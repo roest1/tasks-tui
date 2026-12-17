@@ -12,7 +12,8 @@ hostnames.
 - `src/apps.rs` — processes as programs, and programs as apps. `name` says what a process is
   called, `home` which app a control group is.
 - `src/verdict.rs` — the top line.
-- `src/screen.rs` — the one screen.
+- `src/screen.rs` — the list.
+- `src/end.rs` — the question `x` asks, and the sending.
 - `shots/` — `setup` makes up a machine as two samples one second apart, which `tasks` reads
   when `TASKS_WORLD` is set. `check` compares every `*.scene` with `golden/`.
 
@@ -27,6 +28,10 @@ hostnames.
   the main thread's alone: 16 s against 27 s for a terminal emulator.
 - **Memory is resident less shared.** Summing whole resident sizes counts a browser's
   libraries once for each of its processes.
+- **A signal goes through a pidfd whose start time was checked after it was opened.** A pid is
+  reused, and the question can stand on the screen for an hour. Never `kill(pid)`.
+- **On a made-up machine nothing is sent** (`Tasks::real`): its pids are somebody's here.
+- **Ending opens on the row that does nothing,** and asks even for one process.
 - **The cursor is on a `Key`, not a row number.** The list is sorted again every two seconds,
   and a kept number would be another program each time.
 - **`SOME` and `SLOW` in `verdict.rs` came from a laptop:** 11% for a moment with its CPUs 5%
