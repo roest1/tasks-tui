@@ -7,17 +7,13 @@
 //! cannot be hit by the answer.
 
 use crate::collect::{Id, Proc};
+use crate::draw::{colour, BOLD, DIM, OFF, YEL};
 use procfs_core::process::Stat;
 use procfs_core::FromRead;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
 use tui_core::{Action, Flow, Pane, Row, Screen, Tick};
-
-const OFF: &str = "\x1b[0m";
-const BOLD: &str = "\x1b[1m";
-const DIM: &str = "\x1b[38;5;244m";
-const YEL: &str = "\x1b[38;5;214m";
 
 /// How long a program may take over closing before it is worth saying so.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -187,16 +183,18 @@ impl Screen for End {
         });
         out.push(String::new());
         if theirs > 0 {
-            out.push(format!(
-                "{YEL}{theirs} belong to root or another user, and stay.{OFF}"
+            out.push(colour(
+                YEL,
+                &format!("{theirs} belong to root or another user, and stay."),
             ));
         }
         if self.sent.is_none() {
-            out.extend(self.notes.iter().map(|n| format!("{YEL}{n}{OFF}")));
+            out.extend(self.notes.iter().map(|n| colour(YEL, n)));
         }
         if self.late && running > 0 {
-            out.push(format!(
-                "{YEL}It was asked and has not closed. It may be waiting for an answer.{OFF}"
+            out.push(colour(
+                YEL,
+                "It was asked and has not closed. It may be waiting for an answer.",
             ));
         }
         if out.last().is_some_and(|l| !l.is_empty()) {

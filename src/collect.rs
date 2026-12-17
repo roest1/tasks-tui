@@ -77,6 +77,8 @@ pub struct Sample {
     pub memory_available: u64,
     pub pressure: Pressure,
     pub procs: Vec<Proc>,
+    /// Filled in by whoever reads the cards: see `gpu::Cards`.
+    pub gpus: Vec<crate::gpu::Gpu>,
     pub units: HashMap<String, Unit>,
 }
 
@@ -131,6 +133,7 @@ impl Machine {
             memory_available: line_number(&meminfo, "MemAvailable:") * 1024,
             pressure: pressure(&self.proc.join("pressure"), ""),
             procs,
+            gpus: Vec::new(),
             units,
         }
     }

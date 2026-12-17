@@ -18,6 +18,9 @@ pub struct Use {
     pub memory: u64,
     /// Bytes a second.
     pub disk: Option<f64>,
+    /// Percent of one card, so a program that fills two is at 200.
+    pub gpu: Option<f64>,
+    pub gpu_memory: Option<u64>,
 }
 
 impl Use {
@@ -30,6 +33,11 @@ impl Use {
         self.wait = sum(self.wait, other.wait);
         self.memory += other.memory;
         self.disk = sum(self.disk, other.disk);
+        self.gpu = sum(self.gpu, other.gpu);
+        self.gpu_memory = match (self.gpu_memory, other.gpu_memory) {
+            (None, None) => None,
+            (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
+        };
     }
 }
 
@@ -126,6 +134,12 @@ pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> 
             units.dedup();
             App {
                 name: match home {
+                    // A hash says nothing. What runs in it does, and the hash
+                    // only tells two of them apart.
+                    Home::App(id) if id.starts_with(CONTAINER) => match programs.first() {
+                        Some(p) => format!("{} \u{b7} {}", p.name, &id[..id.len().min(16)]),
+                        None => id,
+                    },
                     Home::App(id) => names.of(&id),
                     Home::Services(name) => name.into(),
                     Home::Kernel => KERNEL.into(),
@@ -153,9 +167,11 @@ fn usage(old: Option<&Sample>, new: &Sample, hz: u64) -> HashMap<Id, Use> {
             0.0
         }
     };
+    let gpu = on_cards(new);
     new.procs
         .iter()
         .map(|p| {
+            let (gpu, gpu_memory) = gpu(p);
             let was = before.get(&p.id);
             let used = Use {
                 cpu: rate(p.ticks, was.map(|w| w.ticks), hz as f64) * 100.0,
@@ -165,10 +181,32 @@ fn usage(old: Option<&Sample>, new: &Sample, hz: u64) -> HashMap<Id, Use> {
                     .map(|n| rate(n, was.and_then(|w| w.waited), 1e9) * 100.0),
                 memory: p.memory,
                 disk: p.disk.map(|n| rate(n, was.and_then(|w| w.disk), 1.0)),
+                gpu,
+                gpu_memory,
             };
             (p.id, used)
         })
         .collect()
+}
+
+/// A process's load and memory on the cards, over all of them.
+fn on_cards(s: &Sample) -> impl Fn(&Proc) -> (Option<f64>, Option<u64>) + '_ {
+    let mut by_pid: HashMap<i32, Vec<&crate::gpu::User>> = HashMap::new();
+    for user in s.gpus.iter().flat_map(|g| &g.users) {
+        by_pid.entry(user.pid).or_default().push(user);
+    }
+    let hidden = s.gpus.iter().any(|g| g.ours_only);
+    move |p| match by_pid.get(&p.id.0) {
+        _ if s.gpus.is_empty() || p.kernel => (None, None),
+        // Not knowing one card's share is not knowing the sum.
+        Some(users) => (
+            users.iter().map(|u| u.load).sum(),
+            users.iter().map(|u| u.memory).sum(),
+        ),
+        // Whether it is somebody else's shows in what else it hides.
+        None if hidden && p.disk.is_none() => (None, None),
+        None => (Some(0.0), Some(0)),
+    }
 }
 
 /// Bytes a second through the disks, for a control group.
@@ -240,11 +278,12 @@ fn unescape(s: &str) -> String {
     out + rest
 }
 
+const CONTAINER: &str = "container ";
+
 fn container(stem: &str) -> Option<String> {
-    let hash = stem
-        .strip_prefix("libpod-")
-        .or_else(|| stem.strip_prefix("docker-"))?;
-    Some(format!("container {}", hash.get(..12).unwrap_or(hash)))
+    let runtimes = ["libpod-", "docker-", "cri-containerd-", "crio-"];
+    let hash = runtimes.iter().find_map(|r| stem.strip_prefix(r))?;
+    Some(format!("{CONTAINER}{}", hash.get(..12).unwrap_or(hash)))
 }
 
 /// One program for each service, named for it.
@@ -404,6 +443,13 @@ fn walk<'a>(
     }
 }
 
+/// What a person comes in through. Like a prompt, it runs what it was told to,
+/// and that is nobody's helper: a build started over ssh is not sshd's.
+fn lets_in(p: &Proc) -> bool {
+    let doors = ["sshd", "sshd-session", "tailscaled", "login"];
+    doors.contains(&p.comm.as_str())
+}
+
 /// `p` and everything under it that is its own, with what is not left in `own`.
 fn helpers<'a>(
     tree: &Tree<'a>,
@@ -414,7 +460,7 @@ fn helpers<'a>(
 ) {
     mine.push((p, depth));
     for kid in tree.children(p) {
-        if kid.tty.is_some() && kid.tty != p.tty {
+        if lets_in(p) || (kid.tty.is_some() && kid.tty != p.tty) {
             own.push(kid);
         } else {
             helpers(tree, kid, depth + 1, mine, own);
@@ -655,6 +701,7 @@ pub(crate) mod tests {
             memory_available: 0,
             pressure: Pressure::default(),
             units: HashMap::new(),
+            gpus: Vec::new(),
             procs,
         }
     }
@@ -727,6 +774,19 @@ pub(crate) mod tests {
             proc(113, 112, &["make"]),
         ]);
         assert_eq!(got, ["claude \u{b7} src|4"]);
+    }
+
+    /// Found on a real machine, where an encoder was put down to the daemon.
+    #[test]
+    fn what_was_started_over_ssh_is_not_the_daemons() {
+        let got = rows(vec![
+            proc(100, 1, &["tailscaled", "be-child", "ssh"]),
+            proc(110, 100, &["bash", "-c", "ffmpeg x"]),
+            proc(111, 110, &["ffmpeg"]),
+            on(proc(120, 100, &["-bash"]), "pts/0", "/src"),
+            on(proc(121, 120, &["make"]), "pts/0", "/src"),
+        ]);
+        assert_eq!(got, ["tailscaled|1", "bash -c|2", "make \u{b7} src|2"]);
     }
 
     /// Two jobs under one prompt: the shell is counted once.
@@ -816,6 +876,50 @@ pub(crate) mod tests {
         assert_eq!(launcher_name("[Desktop Action x]\nName=No\n"), None);
         assert_eq!(short("org.example.Term"), "Term");
         assert_eq!(short("slack"), "slack");
+    }
+
+    #[test]
+    fn a_container_goes_by_what_runs_in_it() {
+        let mut server = proc(50, 1, &["python3", "/app/serve.py"]);
+        server.unit = "/kubepods.slice/x.slice/cri-containerd-0123456789abcdef.scope".into();
+        let s = sample(Instant::now(), vec![server]);
+        let apps = group(None, &s, 100, &mut Names::default());
+        assert_eq!(apps[0].name, "serve.py \u{b7} container 012345");
+    }
+
+    #[test]
+    fn a_program_on_two_cards_is_on_both() {
+        use crate::gpu::{Gpu, User};
+        let user = |pid, load, memory| User {
+            pid,
+            load,
+            memory: Some(memory),
+        };
+        let card = |users, ours_only| Gpu {
+            users,
+            ours_only,
+            ..Gpu::default()
+        };
+        let mut ours = proc(101, 100, &["idle"]);
+        ours.disk = Some(0);
+        let mut s = sample(
+            Instant::now(),
+            vec![proc(100, 1, &["train"]), ours, proc(102, 100, &["x"])],
+        );
+        s.gpus = vec![
+            card(vec![user(100, Some(90.0), 5), user(102, None, 1)], false),
+            card(vec![user(100, Some(80.0), 7)], false),
+        ];
+        let on = |s: &Sample, i: usize| on_cards(s)(&s.procs[i]);
+        assert_eq!(on(&s, 0), (Some(170.0), Some(12)));
+        assert_eq!(on(&s, 1), (Some(0.0), Some(0)));
+        assert_eq!(on(&s, 2), (None, Some(1)));
+        // Where others' use is hidden, absence proves nothing about them.
+        s.gpus = vec![card(Vec::new(), true)];
+        assert_eq!(on(&s, 0), (None, None));
+        assert_eq!(on(&s, 1), (Some(0.0), Some(0)));
+        s.gpus.clear();
+        assert_eq!(on(&s, 1), (None, None));
     }
 
     #[test]

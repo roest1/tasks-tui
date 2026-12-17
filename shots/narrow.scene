@@ -2,5 +2,5 @@
 size 60 24
 run tasks-world
 wait lighthouse
-keys j<cr>
+keys jjj<cr>
 shot 06-narrow

@@ -99,3 +99,22 @@ proc 3002 3000 - $web "$HOME" 9 12 180 0 browser /usr/bin/browser --type=gpu
 mkdir -p "$world/applications"
 printf '[Desktop Entry]\nName=WezTerm\n' >"$world/applications/org.wezfurlong.wezterm.desktop"
 printf '[Desktop Entry]\nName=Browser\n' >"$world/applications/org.example.Browser.desktop"
+
+# Two cards of a kind, and the last minutes of the CPUs and of each card.
+cat >"$world/gpus" <<-END
+	card|RTX 6000 Ada|97|41300|49140|78|287|300
+	user|2031|96|38200
+	user|2032|1|2400
+	card|RTX 6000 Ada|12|9200|49140|49|74|300
+	user|2032|9|7900
+	user|1500|2|410
+	user|3002|1|620
+END
+{
+	for i in $(seq 70); do echo -n "$((i < 40 ? 8 + i * 7 % 11 : 88 + i * 5 % 12)) "; done
+	echo
+	for i in $(seq 70); do echo -n "$((i % 23 < 4 ? 22 + i % 9 : 91 + i * 3 % 9)) "; done
+	echo
+	for i in $(seq 70); do echo -n "$((i * 13 % 17)) "; done
+	echo
+} >"$world/history"

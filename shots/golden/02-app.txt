@@ -1,22 +1,22 @@
 ● Slow: waiting for CPU 34% of the last 10 seconds · waiting most: WezTerm · using most: rustc, run by claude (WezTerm)
-   app                             cpu  wait memory │WezTerm
-   lighthouse     whole machine    97%        13.0G │
-                                                    │CPU         699% of one CPU
- [ ▾ WezTerm ]                    699%  672%   4.5G │waiting     672% ready to run, no CPU free
-     ▸ claude pts/3 · dotfiles    551%  608%   2.0G │memory      4.5G of its own
-     ▸ train.py · tides           140%   59%   2.1G │disk        27M/s
-     wezterm-gui                    6%    4%   130M │programs    8
-     ▸ claude pts/4 · dotfiles      1%     0   292M │processes   19
-     ▸ github · lighthouse          1%    1%    26M │
-     ▸ theme · dotfiles              0     0    20M │waiting for                                 10 s   1 min   5 min
-     bash · ~     idle               0     0     2M │CPU         █████████▉····················   33%     16%      6%
-     wl-copy     detached            0     0     1M │memory      ······························    0%      0%      0%
-   ▸ Browser                       62%   52%   1.2G │disk        ▎·····························    1%      0%      0%
-   ▸ desktop services              10%    8%   324M │
-   ▸ system services                3%    2%   225M │
-   ▸ kernel                         1%     –      – │
-                                                    │
-                                                    │
+   app                             cpu memory   gpu │WezTerm
+   lighthouse     whole machine    97%  13.0G       │
+   RTX 6000 Ada #0                      40.3G   97% │CPU         699% of one CPU
+   RTX 6000 Ada #1                       9.0G   12% │waiting     672% ready to run, no CPU free
+                                                    │memory      4.5G of its own
+ [ ▾ WezTerm ]                    699%   4.5G  106% │disk        27M/s
+     ▸ claude pts/3 · dotfiles    551%   2.0G     0 │GPU         106% of one card, holding 47.4G
+     ▸ train.py · tides           140%   2.1G  106% │programs    8
+     wezterm-gui                    6%   130M     0 │processes   19
+     ▸ claude pts/4 · dotfiles      1%   292M     0 │
+     ▸ github · lighthouse          1%    26M     0 │waiting for                                 10 s   1 min   5 min
+     ▸ theme · dotfiles              0    20M     0 │CPU         ▉▉▉▉▉▉│▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉   33%     16%      6%
+     bash · ~     idle               0     2M     0 │memory      ▉▉▉▉▉▉│▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉    0%      0%      0%
+     wl-copy     detached            0     1M     0 │disk        ▉▉▉▉▉▉│▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉    1%      0%      0%
+   ▸ Browser                       62%   1.2G    1% │
+   ▸ desktop services              10%   324M    2% │
+   ▸ system services                3%   225M     0 │
+   ▸ kernel                         1%      –     – │
                                                     │
                                                     │
                                                     │
