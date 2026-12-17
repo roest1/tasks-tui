@@ -8,6 +8,7 @@ use crate::end::End;
 use crate::gpu::{made_up, Cards, Gpu};
 use crate::verdict::{busiest, judge, Verdict, SLOW, THINGS};
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tui_core::width::{pad, rpad, truncate, width};
@@ -69,27 +70,30 @@ impl Tasks {
         Self::reading(Box::new(read), hz, Names::of_this_machine())
     }
 
-    /// A made-up machine: the first sample from `dir/0`, every later one from
-    /// `dir/1`, a second apart. For pictures and for `shots/golden`, because a
+    /// A made-up machine, as `dir/0`, `dir/1` and so on, a second apart. It
+    /// stands still at the second, unless there are more. For pictures and for `shots/golden`, because a
     /// real process list is full of names that are nobody else's business.
     pub fn of_a_world(dir: &Path) -> Self {
         let at =
             |turn: &str| Machine::at(&dir.join(turn).join("proc"), &dir.join(turn).join("cgroup"));
-        let (first, later, start) = (at("0"), at("1"), Instant::now());
+        let there = |turn: &usize| dir.join(turn.to_string()).is_dir();
+        let moments: Vec<Machine> = (0..)
+            .take_while(there)
+            .map(|n| at(&n.to_string()))
+            .collect();
+        let (last, start) = (moments.len().max(2) - 1, Instant::now());
         let gpus = made_up(&dir.join("gpus"));
         let mut turn = 0;
         let read = move || {
-            let mut s = if turn == 0 { &first } else { &later }.sample();
+            let mut s = moments[turn].sample();
             s.gpus = gpus.clone();
-            s.at = start + Duration::from_secs(turn.min(1));
-            turn += 1;
+            s.at = start + Duration::from_secs(turn as u64);
+            turn = last.min(turn + 1);
             s
         };
         let past = std::fs::read_to_string(dir.join("history")).unwrap_or_default();
         let names = Names::in_dirs(vec![dir.join("applications")]);
         let mut tasks = Self::reading(Box::new(read), 100, names);
-        // The two samples are all there is: a third would show a machine on
-        // which nothing happens.
         tasks.real = false;
         // A line of readings for the CPUs, then one for each card.
         let mut past = past.lines().map(|l| {
@@ -101,7 +105,11 @@ impl Tasks {
         tasks.cpu_history = past.next().unwrap_or_default();
         tasks.gpu_history = past.collect();
         tasks.refresh();
-        tasks.due += Duration::from_secs(3600);
+        // With no third moment, a third sample would show a machine on which
+        // nothing happens.
+        if last == 1 {
+            tasks.due += Duration::from_secs(3600);
+        }
         tasks
     }
 
@@ -288,6 +296,59 @@ impl Tasks {
     fn place(&self, key: &Key) -> Option<usize> {
         self.shown.iter().position(|k| k == key)
     }
+
+    /// What the cursor is held to. Asked before a refresh, because afterwards
+    /// the row it was on may be gone, and with it what that was inside of.
+    fn held(&self) -> Option<Held> {
+        let line = self.place(&self.on)?;
+        let mut open = Some(self.on.clone()).filter(|k| self.open.contains(k));
+        if open.is_none() {
+            open = self.parent(&self.on);
+        }
+        let below = open.as_ref().and_then(|k| self.place(k));
+        Some(Held {
+            line,
+            open: open.zip(below.map(|at| line - at.min(line))),
+        })
+    }
+
+    /// The line the cursor was on, and the one it goes to.
+    fn line_of(&self, held: &Held) -> Option<(usize, usize)> {
+        let last = self.shown.len().checked_sub(1)?;
+        let inside = held.open.as_ref().and_then(|(key, below)| {
+            let top = self.place(key)?;
+            // Not past the end of it, if something in it has ended.
+            let mut at = top;
+            while at < top + below && at < last && self.is_inside(&self.shown[at + 1], key) {
+                at += 1;
+            }
+            Some(at)
+        });
+        Some((held.line, inside.unwrap_or(held.line).min(last)))
+    }
+
+    fn is_inside(&self, key: &Key, outer: &Key) -> bool {
+        let mut up = self.parent(key);
+        while let Some(k) = up {
+            if &k == outer {
+                return true;
+            }
+            up = self.parent(&k);
+        }
+        false
+    }
+}
+
+/// Where the cursor stays while the list sorts itself.
+///
+/// On its line, whatever is listed there next: a cursor that went with its row
+/// was taken away from someone moving down the list. But what has been opened is
+/// being read, so on that, or on anything in it, the cursor goes where IT goes,
+/// and keeps its line within it.
+struct Held {
+    line: usize,
+    /// The nearest open thing at or above the cursor, and how far below it.
+    open: Option<(Key, usize)>,
 }
 
 /// CPU, waiting, memory and, on a machine with a card, GPU, each as wide on
@@ -306,7 +367,7 @@ fn columns(row: Row, used: &Use, known: bool, cards: bool) -> Row {
     let row = row
         .badged(cpu, cpu_colour)
         .badged(wait, wait_colour)
-        .badged(rpad(&bytes(used.memory), 6), GRY);
+        .badged(rpad(&own(used.memory), 6), GRY);
     if !cards {
         return row;
     }
@@ -314,11 +375,27 @@ fn columns(row: Row, used: &Use, known: bool, cards: bool) -> Row {
     row.badged(gpu, gpu_colour)
 }
 
+/// The same number for the same thing, every time the list is made.
+fn number(key: &Key) -> u64 {
+    let mut h = std::hash::DefaultHasher::new();
+    key.hash(&mut h);
+    h.finish()
+}
+
+/// A program's own memory. All of them have some, so none is one whose memory
+/// is not told, and a kernel thread.
+fn own(memory: u64) -> String {
+    match memory {
+        0 => "\u{2013}".into(),
+        n => bytes(n),
+    }
+}
+
 fn bytes(n: u64) -> String {
     const G: f64 = (1u64 << 30) as f64;
     const M: f64 = (1u64 << 20) as f64;
     match n as f64 {
-        0.0 => "\u{2013}".into(),
+        0.0 => "0".into(),
         n if n >= G => format!("{:.1}G", n / G),
         n if n >= M => format!("{:.0}M", n / M),
         n => format!("{:.0}K", n / 1024.0),
@@ -392,7 +469,7 @@ fn use_lines(used: &Use, known: bool) -> Vec<String> {
         ),
         fact(
             "memory",
-            &format!("{} {DIM}of its own{OFF}", bytes(used.memory)),
+            &format!("{} {DIM}of its own{OFF}", own(used.memory)),
         ),
         fact("disk", &rate(used.disk, "B")),
     ];
@@ -442,8 +519,11 @@ impl Screen for Tasks {
         let mut rows = Vec::new();
         let mut keys = Vec::new();
         let mut put = |key: Key, row: Row| {
+            rows.push(match &key {
+                Key::Nothing => row,
+                key => row.moves_as(number(key)),
+            });
             keys.push(key);
-            rows.push(row);
         };
 
         let mut head = Row::leaf("app");
@@ -695,21 +775,26 @@ impl Screen for Tasks {
         }
     }
 
-    /// The cursor stays on what it was on, wherever that has moved to, and only
-    /// a row that did move costs a `Retarget`, which scrolls the pane to its
-    /// top.
+    /// The list sorts itself, and the cursor keeps its line while it does: see
+    /// `Held`.
     fn tick(&mut self) -> Tick {
         let now = Instant::now();
         if now < self.due {
             return Tick::Wake(self.due - now);
         }
-        let was = self.place(&self.on);
+        let held = self.held();
         self.refresh();
         self.rows();
-        if self.place(&self.on) == was {
-            Tick::Changed
-        } else {
-            Tick::Retarget
+        match held.and_then(|h| self.line_of(&h)) {
+            Some((was, at)) => {
+                self.on = self.shown[at].clone();
+                if was == at {
+                    Tick::Changed
+                } else {
+                    Tick::Retarget
+                }
+            }
+            None => Tick::Changed,
         }
     }
 
@@ -910,22 +995,71 @@ mod tests {
         assert!(s.rows().iter().all(|r| !r.label.starts_with("beta")));
     }
 
-    /// The list sorts itself every turn, and a cursor that kept its NUMBER
-    /// would be on another program each time.
+    fn tick(s: &mut Tasks) -> Tick {
+        s.due = Instant::now();
+        s.tick()
+    }
+
+    /// `beta` goes to the top. Closed, it goes there without the cursor, which
+    /// is on `alpha` then, and nothing moved for whoever is at the keys.
     #[test]
-    fn the_cursor_follows_what_it_is_on() {
+    fn the_cursor_stays_on_its_line() {
         let mut s = screen(120);
         press(&mut s, Action::Open, "Term");
         let was = at(&mut s, "beta");
         s.focus(was);
-        s.due = Instant::now();
-        assert!(matches!(s.tick(), Tick::Retarget));
-        let now = at(&mut s, "beta");
-        assert_ne!(was, now);
-        assert_eq!(s.initial_sel(), now);
-        s.due = Instant::now();
-        assert!(matches!(s.tick(), Tick::Changed));
+        assert!(matches!(tick(&mut s), Tick::Changed));
+        assert!(at(&mut s, "beta") < was);
+        assert_eq!(at(&mut s, "alpha"), was);
+        assert_eq!(s.on, Key::Program((110, 110)));
         assert!(matches!(s.tick(), Tick::Wake(_)));
+    }
+
+    /// Opened, it is being read, and so is what is in it.
+    #[test]
+    fn the_cursor_goes_with_what_is_open() {
+        for on in ["beta", "helper"] {
+            let mut s = screen(120);
+            press(&mut s, Action::Open, "Term");
+            press(&mut s, Action::Open, "beta");
+            let was = at(&mut s, on);
+            s.focus(was);
+            assert!(matches!(tick(&mut s), Tick::Retarget), "{on}");
+            let now = at(&mut s, on);
+            assert!(now < was);
+            assert_eq!(s.initial_sel(), now);
+            assert!(matches!(tick(&mut s), Tick::Changed));
+        }
+    }
+
+    /// The last thing in an open program ended: the cursor stays in the
+    /// program, and does not fall onto the next one.
+    #[test]
+    fn the_cursor_does_not_fall_out_of_what_is_open() {
+        let t0 = Instant::now();
+        let mut turn = 0;
+        let read = move || {
+            turn += 1;
+            let mut procs = vec![
+                proc(100, 1, &["term"]),
+                on(proc(110, 100, &["alpha"]), "pts/0", "/src"),
+                on(proc(120, 100, &["beta"]), "pts/1", "/src"),
+                proc(111, 110, &["one"]),
+                proc(112, 110, &["two"]),
+            ];
+            if turn > 2 {
+                procs.pop();
+            }
+            sample(t0 + Duration::from_secs(turn), procs)
+        };
+        let mut s = Tasks::reading(Box::new(read), 100, Names::default());
+        s.refresh();
+        press(&mut s, Action::Open, "Term");
+        press(&mut s, Action::Open, "alpha");
+        let was = at(&mut s, "two");
+        s.focus(was);
+        assert!(matches!(tick(&mut s), Tick::Retarget));
+        assert_eq!(s.on, Key::Process((111, 111)));
     }
 
     #[test]
@@ -1071,6 +1205,7 @@ mod tests {
 
     #[test]
     fn sizes_and_long_lines_are_made_to_fit() {
+        assert_eq!(bytes(0), "0");
         assert_eq!(bytes(1536 << 20), "1.5G");
         assert_eq!(wrap("abcdefghij", 8), ["abcdefgh", "ij"]);
     }
