@@ -415,7 +415,7 @@ dependencies = [
 [[package]]
 name = "tui-core"
 version = "0.1.0"
-source = "git+https://github.com/roest1/tui-core?branch=feat%2Fsearch-a-moving-list#172191cbf7eb671b25a6d943738791eb83e7fd46"
+source = "git+https://github.com/roest1/tui-core?branch=main#f0cfb1819fd86cbe74fdb6317788ba95e3b6d581"
 dependencies = [
  "base64",
  "crossterm",

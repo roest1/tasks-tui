@@ -17,7 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 # The same spec as every other tui-core user, so they resolve to one copy.
-tui-core = { git = "https://github.com/roest1/tui-core", branch = "feat/search-a-moving-list" }
+tui-core = { git = "https://github.com/roest1/tui-core", branch = "main" }
 libc = "0.2"
 # The parsers behind the `procfs` crate, without its file access: every path
 # here is under a root a test or a screenshot can replace.
