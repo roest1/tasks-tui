@@ -680,6 +680,7 @@ pub(crate) mod tests {
             comm: comm.chars().take(15).collect(),
             args: args.iter().map(|a| a.to_string()).collect(),
             unit: TERM.into(),
+            disk: Some(0),
             ..Proc::default()
         }
     }
@@ -900,12 +901,10 @@ pub(crate) mod tests {
             ours_only,
             ..Gpu::default()
         };
-        let mut ours = proc(101, 100, &["idle"]);
-        ours.disk = Some(0);
-        let mut s = sample(
-            Instant::now(),
-            vec![proc(100, 1, &["train"]), ours, proc(102, 100, &["x"])],
-        );
+        let (mut train, mut x) = (proc(100, 1, &["train"]), proc(102, 100, &["x"]));
+        (train.disk, x.disk) = (None, None);
+        let ours = proc(101, 100, &["idle"]);
+        let mut s = sample(Instant::now(), vec![train, ours, x]);
         s.gpus = vec![
             card(vec![user(100, Some(90.0), 5), user(102, None, 1)], false),
             card(vec![user(100, Some(80.0), 7)], false),

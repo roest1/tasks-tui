@@ -35,6 +35,15 @@ hostnames.
   reused, and the question can stand on the screen for an hour. Never `kill(pid)`.
 - **On a made-up machine nothing is sent** (`Tasks::real`): its pids are somebody's here.
 - **Ending opens on the row that does nothing,** and asks even for one process.
+- **`x` is offered only where it can end something** (`Tasks::to_end`, `Tasks::spared`). The
+  footer leaves it out elsewhere, and the pane says why. Whose a process is gets asked of the
+  kernel, with signal 0: its uid is not the answer when `tasks` runs as root.
+- **One thing of the user's own is refused: their systemd,** which takes the whole login with
+  it even when asked nicely. Everything else is theirs to end, because the day it is needed is
+  the day something is stuck. Do not grow the list.
+- **The warnings on a desktop are two** (`holds_the_desktop`). Until 2026-12-17 `pipewire`
+  said it could log you out, as `gnome-shell` did, and a warning that is mostly wrong is not
+  read. Only GNOME's shell and the session bus are known to take the desktop with them.
 - **NVML is loaded, never linked.** One build has to run on a machine with no NVIDIA card.
 - **An idle NVIDIA card has no samples for its processes.** Their load is 0 when the card's is
   0, and not measured otherwise.

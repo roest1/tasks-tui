@@ -69,6 +69,7 @@ proc 2 0 - / / 0 0 0 - kthreadd ""
 proc 40 2 - / / 1 0 0 - kworker/0:1 ""
 proc 700 1 - /system.slice/sshd.service / 0 0 3 - sshd /usr/bin/sshd -D
 proc 800 1 - /system.slice/postgresql.service / 3 2 210 - postgres /usr/bin/postgres
+proc 1400 1 - $user/init.scope / 0 0 14 0 systemd /usr/lib/systemd/systemd --user
 proc 1500 1 - $shell "$HOME" 9 7 310 0 gnome-shell /usr/bin/gnome-shell
 proc 1510 1 - $sound "$HOME" 1 1 14 0 pipewire /usr/bin/pipewire
 

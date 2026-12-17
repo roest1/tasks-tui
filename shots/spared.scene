@@ -1,0 +1,19 @@
+# What cannot or should not be ended is not offered to be, and the pane says why.
+size 130 34
+run tasks-world
+wait lighthouse
+keys jjjjj<cr>
+keys jjj
+wait whole login
+shot 13-login
+# Nothing happens here: the picture after it is of the next row.
+keys x
+keys j<cr>
+keys j
+wait Not yours
+shot 14-not-yours
+# The one thing on a desktop that takes everything with it.
+keys /gnome-shell<cr>
+keys jx
+wait logs you out
+shot 15-end-desktop
