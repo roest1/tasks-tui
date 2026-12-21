@@ -31,6 +31,7 @@ fn main() -> std::io::Result<()> {
             println!();
             println!("  j/k move \u{b7} h/l close/open, or across \u{b7} gg/G ends");
             println!("  enter open \u{b7} x end it, after asking \u{b7} s sort \u{b7} / filter \u{b7} ctrl-c quit");
+            println!("  [ ] back and forth through the last three minutes, kept in memory only");
             println!();
             println!("  tasks --check   every reading once: measured, or missing and why");
             Ok(())

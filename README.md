@@ -51,6 +51,8 @@ A dash means not measured. `tasks --check` says why: it reads everything once an
 
 `/` looks inside closed apps too, by name, folder, command line or pid: `/train`, `/folder:tides`, `/pid:2031`, `/python -claude`. `esc` closes them again, except around what you found.
 
+`[` goes back a reading, two seconds at a time, through the last three minutes, and `]` comes forward again. The top line then starts with how long ago it was, readings go on underneath, and nothing can be ended from there: what is listed may have ended since. Nothing is written to disk.
+
 The list sorts itself every two seconds, and a row that gained is seen passing the others. The cursor keeps its line meanwhile, and goes along only with what you have opened.
 
 ## Develop

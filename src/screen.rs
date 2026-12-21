@@ -7,9 +7,10 @@ use crate::draw::{colour, meter, History, BOLD, DIM, FAINT, GRN, GRY, OFF, RED, 
 use crate::end::{theirs, End};
 use crate::gpu::{made_up, Cards, Gpu};
 use crate::verdict::{busiest, judge, killed, Verdict, SLOW, THINGS};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tui_core::width::{pad, rpad, truncate, width};
 use tui_core::{Action, Flow, Pane, Row, Screen, Tick};
@@ -18,6 +19,8 @@ use tui_core::{Action, Flow, Pane, Row, Screen, Tick};
 const EVERY: Duration = Duration::from_secs(2);
 /// What the pane says of a whole app or service that was lowered.
 const GIVES_WAY: &str = "lowered: other apps go first";
+/// Readings kept to go back through with `[`: three minutes of them.
+const KEEP: usize = 90;
 /// How long a process the kernel ended for memory is said on the top line.
 const RECENT: Duration = Duration::from_secs(600);
 
@@ -55,8 +58,13 @@ pub struct Tasks {
     read: Box<dyn FnMut() -> Sample>,
     hz: u64,
     names: Names,
-    old: Option<Sample>,
-    now: Sample,
+    /// The two readings on the screen: the last two, unless `[` went back.
+    old: Option<Rc<Sample>>,
+    now: Rc<Sample>,
+    /// Every reading kept, the newest last.
+    past: VecDeque<Rc<Sample>>,
+    /// How many readings back from the newest the screen is. 0 is now.
+    back: usize,
     apps: Vec<App>,
     verdict: Verdict,
     /// Oldest first.
@@ -144,11 +152,14 @@ impl Tasks {
     pub fn reading(mut read: Box<dyn FnMut() -> Sample>, hz: u64, names: Names) -> Self {
         let mut now = read();
         now.follow(None);
+        let now = Rc::new(now);
         let mut s = Self {
             read,
             hz,
             names,
             old: None,
+            past: VecDeque::from([now.clone()]),
+            back: 0,
             now,
             apps: Vec::new(),
             verdict: Verdict::Unknown,
@@ -172,30 +183,53 @@ impl Tasks {
     }
 
     fn refresh(&mut self) {
+        let last = self.past.back().cloned();
         let mut next = (self.read)();
-        next.follow(Some(&self.now));
-        self.old = Some(std::mem::replace(&mut self.now, next));
+        next.follow(last.as_deref());
+        let next = Rc::new(next);
+        self.past.push_back(next.clone());
+        if self.past.len() > KEEP {
+            self.past.pop_front();
+        } else if self.back > 0 {
+            // What is on the screen stays there while readings go on.
+            self.back += 1;
+        }
+        self.back = self.back.min(self.past.len() - 1);
         self.due = Instant::now() + EVERY;
-        if let Some(cpu) = self.cpu() {
+        if let Some(cpu) = last.as_deref().and_then(|l| cpu_between(l, &next)) {
             self.cpu_history.push(cpu);
         }
         self.gpu_history
-            .resize_with(self.now.gpus.len(), History::default);
-        for (h, g) in self.gpu_history.iter_mut().zip(&self.now.gpus) {
+            .resize_with(next.gpus.len(), History::default);
+        for (h, g) in self.gpu_history.iter_mut().zip(&next.gpus) {
             if let Some(load) = g.load {
                 h.push(load);
             }
         }
+        self.show();
+        // What was killed is news now, whatever moment is on the screen.
+        let apps = match self.back {
+            0 => None,
+            _ => Some(group(last.as_deref(), &next, self.hz, &mut self.names)),
+        };
+        let apps = apps.as_deref().unwrap_or(self.apps.as_slice());
+        for (what, n) in killed(last.as_deref(), &next, apps) {
+            let at = next.at;
+            self.kills.push(Kill { what, n, at });
+        }
+    }
+
+    /// The readings `back` from the newest, on the screen.
+    fn show(&mut self) {
+        let at = self.past.len() - 1 - self.back;
+        self.now = self.past[at].clone();
+        self.old = at.checked_sub(1).map(|i| self.past[i].clone());
         self.arrange();
     }
 
     fn arrange(&mut self) {
-        self.apps = group(self.old.as_ref(), &self.now, self.hz, &mut self.names);
-        self.verdict = judge(self.old.as_ref(), &self.now, &self.apps);
-        for (what, n) in killed(self.old.as_ref(), &self.now, &self.apps) {
-            let at = self.now.at;
-            self.kills.push(Kill { what, n, at });
-        }
+        self.apps = group(self.old.as_deref(), &self.now, self.hz, &mut self.names);
+        self.verdict = judge(self.old.as_deref(), &self.now, &self.apps);
         self.order();
     }
 
@@ -203,6 +237,29 @@ impl Tasks {
     fn counted<'a>(&self, units: impl IntoIterator<Item = &'a String>) -> bool {
         let mut units = units.into_iter().filter_map(|u| self.now.units.get(u));
         units.any(|u| u.disk.is_some())
+    }
+
+    /// Back toward an earlier reading, or forward toward now, with the cursor
+    /// held as it is while the list sorts itself.
+    fn rewind(&mut self, back: usize) -> Flow {
+        let back = back.min(self.past.len() - 1);
+        if back == self.back {
+            return Flow::Continue;
+        }
+        let held = self.held();
+        self.back = back;
+        self.show();
+        self.rows();
+        if let Some((_, at)) = held.and_then(|h| self.line_of(&h)) {
+            self.on = self.shown[at].clone();
+        }
+        Flow::Retarget
+    }
+
+    /// How long before the newest reading the one on the screen was taken.
+    fn ago(&self) -> Option<Duration> {
+        let newest = self.past.back()?;
+        (self.back > 0).then(|| newest.at.duration_since(self.now.at))
     }
 
     /// The verdict, and what the kernel ended for memory lately. Not the
@@ -223,6 +280,8 @@ impl Tasks {
         }
         let now = self.now.at;
         let recent: Vec<&Kill> = (self.kills.iter().rev())
+            // Gone back to before it, it has not happened yet.
+            .skip_while(|k| k.at > now)
             .take_while(|k| now.duration_since(k.at) < RECENT)
             .collect();
         if let Some(last) = recent.first() {
@@ -289,10 +348,7 @@ impl Tasks {
     }
 
     fn cpu(&self) -> Option<f64> {
-        let old = self.old.as_ref()?;
-        let had = self.now.ticks.saturating_sub(old.ticks);
-        let busy = self.now.busy.saturating_sub(old.busy);
-        (had > 0).then(|| busy as f64 * 100.0 / had as f64)
+        cpu_between(self.old.as_deref()?, &self.now)
     }
 
     fn find_program(&self, id: Id) -> Option<(&App, &Program)> {
@@ -402,6 +458,11 @@ impl Tasks {
     /// The question of ending what `key` is, or `None` where there is none. The
     /// footer names `x` only where there is one.
     fn end(&self, key: &Key) -> Option<End> {
+        // Gone back, what is listed may have ended, and its pid be somebody
+        // else's by now.
+        if self.back > 0 {
+            return None;
+        }
         let (app, name, mut procs) = self.to_end(key)?;
         if self.spared(&procs).is_some() {
             return None;
@@ -698,6 +759,21 @@ fn heat_lines(h: &crate::heat::Heat) -> Vec<String> {
     out
 }
 
+/// The share of the machine's CPU time that was busy between two readings.
+fn cpu_between(old: &Sample, new: &Sample) -> Option<f64> {
+    let had = new.ticks.saturating_sub(old.ticks);
+    let busy = new.busy.saturating_sub(old.busy);
+    (had > 0).then(|| busy as f64 * 100.0 / had as f64)
+}
+
+/// How long, to the second.
+fn how_long(d: Duration) -> String {
+    match d.as_secs() {
+        s @ 0..60 => format!("{s} s"),
+        s => format!("{} min {} s", s / 60, s % 60),
+    }
+}
+
 fn ago(d: Duration) -> String {
     match d.as_secs() {
         0..60 => "just now".into(),
@@ -835,8 +911,16 @@ impl Screen for Tasks {
             Verdict::Waiting { percent, .. } if *percent >= SLOW => RED,
             Verdict::Waiting { .. } | Verdict::Gpu { .. } => YEL,
         };
-        let line = truncate(&self.headline(), terminal_cells().saturating_sub(3));
-        format!("{} {BOLD}{line}", colour(index, "\u{25cf}"))
+        // Gone back, it says so first: none of it is what is happening now.
+        let line = match self.ago() {
+            Some(ago) => format!("{} ago: {}", how_long(ago), self.headline()),
+            None => self.headline(),
+        };
+        let line = truncate(&line, terminal_cells().saturating_sub(3));
+        match self.ago() {
+            Some(_) => format!("{} {BOLD}{line}", colour(YEL, "\u{25c2}")),
+            None => format!("{} {BOLD}{line}", colour(index, "\u{25cf}")),
+        }
     }
 
     fn rows(&mut self) -> Vec<Row> {
@@ -974,12 +1058,16 @@ impl Screen for Tasks {
             Sort::Disk => "disk",
             Sort::Gpu => "gpu",
         };
-        let asks = self.to_end(&self.on);
+        let asks = self.to_end(&self.on).filter(|_| self.back == 0);
         let end = match asks.is_some_and(|(_, _, procs)| self.spared(&procs).is_none()) {
             true => "x end \u{b7} ",
             false => "",
         };
-        format!("enter open \u{b7} {end}s sort: {by}")
+        let rewind = match self.back {
+            0 => "[ back in time",
+            _ => "[ ] back and forth in time",
+        };
+        format!("enter open \u{b7} {end}s sort: {by} \u{b7} {rewind}")
     }
 
     fn pane(&mut self, sel: usize, cols: u16, _rows: u16) -> Pane {
@@ -1147,6 +1235,8 @@ impl Screen for Tasks {
                 }
                 None => Flow::Continue,
             },
+            Action::Key('[') => self.rewind(self.back + 1),
+            Action::Key(']') => self.rewind(self.back.saturating_sub(1)),
             Action::Key('x') => match self.end(&key) {
                 Some(end) => Flow::Push(Box::new(end)),
                 None => Flow::Continue,
@@ -1424,6 +1514,7 @@ fn wrap_words(text: &str, cells: usize) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::apps::tests::{on, proc, sample};
+    use tui_core::width::unstyled;
 
     /// `busy` is which of two programs the second sample finds working.
     fn screen(busy: i32) -> Tasks {
@@ -1962,6 +2053,58 @@ mod tests {
         let mut s = world(Some(true));
         let sel = at(&mut s, "Term");
         assert!(s.pane(sel, 80, 40).lines.join("\n").contains(GIVES_WAY));
+    }
+
+    /// `[` goes back a reading and `]` toward now. What is on the screen stays
+    /// while readings go on, and nothing can be ended from the past.
+    #[test]
+    fn the_screen_goes_back_in_time() {
+        let mut s = screen(120);
+        for _ in 0..3 {
+            s.refresh();
+        }
+        let newest = s.now.at;
+        let key = |s: &mut Tasks, c| {
+            let sel = at(s, "Term");
+            s.focus(sel);
+            s.on_action(Action::Key(c), sel)
+        };
+        assert!(matches!(key(&mut s, ']'), Flow::Continue));
+        assert!(matches!(key(&mut s, '['), Flow::Retarget));
+        assert_eq!(newest.duration_since(s.now.at), Duration::from_secs(1));
+        assert!(unstyled(&s.title()).starts_with("\u{25c2} 1 s ago: "));
+        assert!(s.end(&Key::App("Term".into())).is_none());
+        assert!(!s.footer().contains("x end") && s.footer().contains("[ ] back and forth"));
+
+        // A new reading does not move what is shown.
+        let shown = s.now.at;
+        s.refresh();
+        assert_eq!(s.now.at, shown);
+        assert!(unstyled(&s.title()).starts_with("\u{25c2} 2 s ago: "));
+
+        // Not past the first, and the first has no rates.
+        for _ in 0..10 {
+            key(&mut s, '[');
+        }
+        assert!(s.old.is_none());
+        while s.back > 0 {
+            key(&mut s, ']');
+        }
+        assert!(s.title().contains('\u{25cf}'));
+        assert!(s.end(&Key::App("Term".into())).is_some());
+    }
+
+    #[test]
+    fn only_so_much_is_kept() {
+        let mut s = screen(120);
+        for _ in 0..KEEP + 5 {
+            s.refresh();
+        }
+        assert_eq!(s.past.len(), KEEP);
+        s.rewind(KEEP * 2);
+        assert_eq!(s.back, KEEP - 1);
+        // The oldest kept has nothing before it to make a rate with.
+        assert!(s.old.is_none());
     }
 
     /// A paused desktop answers no key, so nothing could let it go on.

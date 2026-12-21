@@ -31,4 +31,4 @@
                                                     │
                                                     │
                                                     │
- enter open · x end · s sort: cpu · filtering on "renderer" · / to change · esc to clear · < collapse · ctrl-c quit
+ enter open · x end · s sort: cpu · [ back in time · filtering on "renderer" · / to change · esc to clear · < collapse

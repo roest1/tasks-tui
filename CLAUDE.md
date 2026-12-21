@@ -88,6 +88,9 @@ hostnames.
   cursor stays on the row that was found instead of on its line.
 - **`x` counts what a search hides.** On an app narrowed to one process it still ends them all,
   and the question says how many of them are not on the screen.
+- **Going back (`[`) shows a reading kept in memory** (`Tasks::past`, `KEEP`), never a file.
+  The top line says how long ago, and `x` is not offered: a pid in the past may be somebody
+  else's now. What is killed while back there is still news, and counted from the newest.
 - **Every row has a `Key`**, hashed into `Row::moves_as`, which is what lets tui-core show rows
   passing each other. A row whose key changes with what it says would vanish and reappear.
 - **`SOME` and `SLOW` in `verdict.rs` came from a laptop:** 11% for a moment with its CPUs 5%
