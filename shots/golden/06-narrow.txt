@@ -15,7 +15,7 @@
      wl-copy     detached              0     0     1M     0
    ▸ Browser                         62%   52%   1.2G    1%
    ▸ desktop services                10%    8%   338M    2%
-   ▸ system services                  3%    2%   225M     0
+   ▸ system services     stuck        3%    2%   231M     0
    ▸ kernel                           1%     –      –     –
 
 

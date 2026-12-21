@@ -14,6 +14,7 @@ src=$HOME/src
 
 # proc PID PPID TTY UNIT FOLDER CPU% WAIT% MEMORY_MB DISK_MB/s NAME ARG...
 # TTY is the number of a pts, or -. DISK is - for a process of somebody else.
+# STATE in the environment is its state, S unless set.
 proc() {
 	local pid=$1 ppid=$2 tty=$3 unit=$4 cwd=$5 cpu=$6 wait=$7 mem=$8 disk=$9 name=${10} turn dir
 	shift 10
@@ -22,7 +23,7 @@ proc() {
 		dir=$world/$turn/proc/$pid
 		mkdir -p "$dir/task/$pid"
 		# 52 numbers; the ones that are read are 1-4, 7, 14 and 22.
-		echo "$pid ($name) S $ppid $pid $pid $tty -1 0 0 0 0 0 $((1000 + turn * cpu)) 0 0 0" \
+		echo "$pid ($name) ${STATE:-S} $ppid $pid $pid $tty -1 0 0 0 0 0 $((1000 + turn * cpu)) 0 0 0" \
 			"20 0 1 0 $pid 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" >"$dir/stat"
 		echo "0 $((5000000000 + turn * wait * 10000000)) 1" >"$dir/task/$pid/schedstat"
 		echo "0::$unit" >"$dir/cgroup"
@@ -75,6 +76,8 @@ proc 2 0 - / / 0 0 0 - kthreadd ""
 proc 40 2 - / / 1 0 0 - kworker/0:1 ""
 proc 700 1 - /system.slice/sshd.service / 0 0 3 - sshd /usr/bin/sshd -D
 proc 800 1 - /system.slice/postgresql.service / 3 2 210 - postgres /usr/bin/postgres
+# Inside the kernel at both samples: a share that stopped answering.
+STATE=D proc 900 1 - /system.slice/backup.service / 0 0 6 - rsync rsync -a /srv /mnt/share
 proc 1400 1 - $user/init.scope / 0 0 14 0 systemd /usr/lib/systemd/systemd --user
 proc 1500 1 - $shell "$HOME" 9 7 310 0 gnome-shell /usr/bin/gnome-shell
 proc 1510 1 - $sound "$HOME" 1 1 14 0 pipewire /usr/bin/pipewire

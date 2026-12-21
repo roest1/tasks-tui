@@ -10,12 +10,12 @@
      gnome-shell              9%    7%   310M    2% │processes   1
      pipewire                 1%    1%    14M     0 │killed      1 for memory since it started
      systemd                   0     0    14M     0 │
-   ▾ system services          3%    2%   225M     0 │pid         800
+   ▾ system services          3%    2%   231M     0 │pid         800
    [ postgresql ]             3%    2%   210M     0 │folder      /
      systemd                   0     0    12M     0 │
-     sshd                      0     0     3M     0 │started as
-   ▸ kernel                   1%     –      –     – │/usr/bin/postgres
-                                                    │
+     backup     stuck          0     0     6M     0 │started as
+     sshd                      0     0     3M     0 │/usr/bin/postgres
+   ▸ kernel                   1%     –      –     – │
                                                     │
                                                     │
                                                     │

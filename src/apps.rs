@@ -21,6 +21,8 @@ pub struct Use {
     /// Percent of one card, so a program that fills two is at 200.
     pub gpu: Option<f64>,
     pub gpu_memory: Option<u64>,
+    /// Processes inside the kernel at both of the last two samples (`D`).
+    pub stuck: u32,
 }
 
 impl Use {
@@ -38,6 +40,7 @@ impl Use {
             (None, None) => None,
             (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
         };
+        self.stuck += other.stuck;
     }
 }
 
@@ -200,6 +203,8 @@ fn usage(old: Option<&Sample>, new: &Sample, hz: u64) -> HashMap<Id, Use> {
                 disk: p.disk.map(|n| rate(n, was.and_then(|w| w.disk), 1.0)),
                 gpu,
                 gpu_memory,
+                // Once is a moment's wait for a disk, which is every day.
+                stuck: (p.state == 'D' && was.is_some_and(|w| w.state == 'D')) as u32,
             };
             (p.id, used)
         })
@@ -992,6 +997,27 @@ pub(crate) mod tests {
         assert_eq!(used[&(200, 200)].cpu, 25.0);
         assert_eq!(used[&(100, 999)].cpu, 10.0);
         assert_eq!(usage(None, &b, 100)[&(100, 100)].cpu, 0.0);
+    }
+
+    /// Inside the kernel once is a disk being read. Twice running is stuck.
+    #[test]
+    fn stuck_is_inside_the_kernel_at_two_samples() {
+        let t0 = Instant::now();
+        let at = |secs, states: [char; 3]| {
+            let procs = (0..3).map(|i| {
+                let mut p = proc(100 + i, 1, &["x"]);
+                p.state = states[i as usize];
+                p
+            });
+            sample(t0 + Duration::from_secs(secs), procs.collect())
+        };
+        let (a, b) = (at(0, ['D', 'S', 'D']), at(2, ['D', 'D', 'R']));
+        let used = usage(Some(&a), &b, 100);
+        let stuck = |pid| used[&(pid, pid as u64)].stuck;
+        assert_eq!((stuck(100), stuck(101), stuck(102)), (1, 0, 0));
+        assert_eq!(usage(None, &b, 100)[&(100, 100)].stuck, 0);
+        let apps = group(Some(&a), &b, 100, &mut Names::default());
+        assert_eq!(apps[0].used.stuck, 1);
     }
 
     /// A process of somebody else's hides its disk use, and its control group

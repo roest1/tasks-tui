@@ -38,6 +38,9 @@ pub type Id = (i32, u64);
 pub struct Proc {
     pub id: Id,
     pub ppid: i32,
+    /// `R`, `S`, `D` and so on, as `ps` shows it. `D` is inside the kernel,
+    /// waiting on a disk or a driver, and deaf to signals until it comes out.
+    pub state: char,
     /// The kernel's name for it: at most 15 bytes, and what it calls itself.
     pub comm: String,
     pub args: Vec<String>,
@@ -225,6 +228,7 @@ impl Machine {
         let mut p = Proc {
             id: (stat.pid, stat.starttime),
             ppid: stat.ppid,
+            state: stat.state,
             comm: printable(&stat.comm),
             tty: tty(stat.tty_nr),
             // kthreadd and its children: no memory, folder or command line.

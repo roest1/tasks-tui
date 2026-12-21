@@ -30,6 +30,9 @@ struct Target {
     id: Id,
     name: String,
     state: State,
+    /// Inside the kernel (`D`) when last looked at: a signal waits for it to
+    /// come out.
+    stuck: bool,
     /// `None` for one that had already gone, and on a made-up machine.
     fd: Option<OwnedFd>,
 }
@@ -40,6 +43,7 @@ impl Target {
             id: p.id,
             name: crate::apps::name(p).0,
             state: State::Gone,
+            stuck: p.state == 'D',
             fd: pidfd(p.id.0).ok(),
         };
         // Looked at after the handle was taken: whatever has the number now is
@@ -67,6 +71,7 @@ impl Target {
             } else {
                 State::Running
             },
+            stuck: p.state == 'D',
             fd: None,
         }
     }
@@ -81,7 +86,10 @@ impl Target {
             };
             if unsafe { libc::poll(&mut poll, 1, 0) } > 0 {
                 self.state = State::Gone;
+                return;
             }
+            let stat = Stat::from_file(format!("/proc/{}/stat", self.id.0));
+            self.stuck = stat.is_ok_and(|s| s.state == 'D');
         }
     }
 }
@@ -207,7 +215,16 @@ impl Screen for End {
         if self.sent.is_none() {
             out.extend(self.notes.iter().map(|n| colour(YEL, n)));
         }
-        if self.late && running > 0 {
+        let stuck = self
+            .targets
+            .iter()
+            .any(|t| t.stuck && t.state == State::Running);
+        if self.sent.is_some() && stuck {
+            out.push(colour(
+                YEL,
+                "Inside the kernel: it ends when it comes out, which may be never.",
+            ));
+        } else if self.late && running > 0 {
             out.push(colour(
                 YEL,
                 "It was asked and has not closed. It may be waiting for an answer.",
@@ -218,6 +235,7 @@ impl Screen for End {
         }
         for t in &self.targets {
             let state = match t.state {
+                State::Running if t.stuck => "in the kernel",
                 State::Running => "",
                 State::NotOurs => "not yours",
                 State::Gone => "gone",
@@ -354,6 +372,15 @@ mod tests {
         assert!(child.try_wait().unwrap().is_none());
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn one_inside_the_kernel_is_said_to_be() {
+        let mut p = crate::apps::tests::proc(10, 1, &["rsync"]);
+        p.state = 'D';
+        let mut end = End::new("rsync".into(), &[&p], Vec::new(), false);
+        let text = pane(&mut end);
+        assert!(tui_core::width::unstyled(&text).contains("rsync 10  in the kernel"));
     }
 
     #[test]

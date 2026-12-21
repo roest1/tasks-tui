@@ -9,6 +9,7 @@
 - **A terminal is not an answer.** The kernel counts everything started in a terminal as that terminal. Here it opens into what is running in it: a build, a Python script by its own name, each copy of a program by its folder and, if that is not enough, its terminal.
 - **`x` ends a program.** It lists what would be ended, and opens on the choice that does nothing. Asking lets a program save first; forcing does not. The prompt a program was typed at is left alone, so ending a build does not close its terminal. Where `x` cannot end something it is not offered, and the pane says why: what belongs to root or another user, and your own systemd, which is your whole login.
 - **Every NVIDIA and AMD card has a row,** with its load, memory, temperature, power and the programs on it. NVIDIA's library is looked for when `tasks` starts, so the same build runs on a machine without one.
+- **A process inside the kernel at two readings running is marked `stuck`**: it is waiting on a disk or a driver, and no signal reaches it until it comes out. `x` says so before you press anything.
 - **A dash means not measured.** It is never shown as 0.
 
 | Column | What it is |
