@@ -764,6 +764,7 @@ pub(crate) mod tests {
             pressure: Pressure::default(),
             killed: None,
             units: HashMap::new(),
+            heat: Default::default(),
             gpus: Vec::new(),
             procs,
         }

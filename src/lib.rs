@@ -4,5 +4,6 @@ pub mod collect;
 pub mod draw;
 pub mod end;
 pub mod gpu;
+pub mod heat;
 pub mod screen;
 pub mod verdict;

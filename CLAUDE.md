@@ -13,6 +13,8 @@ hostnames.
   called, `home` which app a control group is.
 - `src/gpu.rs` — the cards. NVIDIA through NVML, loaded at run time; AMD through `/sys` and
   each process's open graphics files.
+- `src/heat.rs` — how hot the processor and the drives are and how fast the processor runs,
+  from `/sys`. A sensor's name differs by maker: a new one goes in `CPU_CHIPS`.
 - `src/draw.rs` — meters and charts, in characters.
 - `src/verdict.rs` — the top line.
 - `src/screen.rs` — the list.
@@ -58,6 +60,8 @@ hostnames.
 - **The warnings on a desktop are two** (`holds_the_desktop`). Until 2026-12-17 `pipewire`
   said it could log you out, as `gnome-shell` did, and a warning that is mostly wrong is not
   read. Only GNOME's shell and the session bus are known to take the desktop with them.
+- **Hot is the maker's own limit less 5 °C** (`Heat::NEAR`), and held back is busy at under half
+  the top speed. Neither is said where the limit or the speed is not known.
 - **NVML is loaded, never linked.** One build has to run on a machine with no NVIDIA card.
 - **An idle NVIDIA card has no samples for its processes.** Their load is 0 when the card's is
   0, and not measured otherwise.
