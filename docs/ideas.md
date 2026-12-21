@@ -103,6 +103,18 @@ own processes without root. That page is in its paid tier.
 - A Services page and a Users page. Control groups already put services in the list as apps.
 - A process tree from `systemd` down. The list is apps, then programs, then processes.
 
+**His videos, still to read.** He wrote the original Windows Task Manager, so how he thinks
+about one carries over. These three were watched; nobody has read their transcripts here yet,
+because YouTube is outside this session's network. Add what holds up to the lists above.
+
+- https://youtu.be/9hCi17Qe0no
+- https://youtu.be/z_mFHlUpC-g
+- https://youtu.be/JccZYL4QRA8
+
+Things to check against them, remembered and not confirmed: a task manager is opened when the
+machine is already struggling, so it has to respond then (for us, the 70 ms reading on the
+thread that draws, under Known in `CLAUDE.md`); and it should start fast and stay small.
+
 **To look into:** the rebuild counts ZFS's reclaimable ARC as cache, because `MemAvailable`
 does not. The verdict uses pressure and rows use their own memory, so neither should be
 wrong on ZFS. Any "memory free" figure we ever show would be.
