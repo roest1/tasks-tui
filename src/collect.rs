@@ -44,6 +44,8 @@ pub struct Proc {
     /// How long it has been in `D` without using any CPU, as far as samples
     /// show. `None` when it is not. See `Sample::follow`.
     pub still: Option<Duration>,
+    /// From -20 to 19: the higher, the less it gets when the CPUs are wanted.
+    pub nice: i64,
     /// The kernel's name for it: at most 15 bytes, and what it calls itself.
     pub comm: String,
     pub args: Vec<String>,
@@ -272,6 +274,7 @@ impl Machine {
             id: (stat.pid, stat.starttime),
             ppid: stat.ppid,
             state: stat.state,
+            nice: stat.nice,
             comm: printable(&stat.comm),
             tty: tty(stat.tty_nr),
             // kthreadd and its children: no memory, folder or command line.

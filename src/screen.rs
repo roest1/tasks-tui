@@ -441,7 +441,13 @@ impl Tasks {
                 "{n} of these are hidden by your search, and end too."
             )),
         }
-        Some(End::new(name, &procs, notes, self.real))
+        let end = End::new(name, &procs, notes, self.real);
+        // Paused, the terminal `tasks` is in could not be told to go on, and a
+        // paused desktop answers no key at all.
+        let frozen = procs
+            .iter()
+            .any(|p| above.contains(&p.id.0) || holds_the_desktop(p));
+        Some(if frozen { end.unpausable() } else { end })
     }
 
     /// The processes whose row `/` has taken off the screen.
@@ -569,6 +575,17 @@ fn columns(row: Row, used: &Use, known: bool, cards: bool) -> Row {
     }
     let (gpu, gpu_colour) = share(used.gpu, 90.0);
     row.badged(gpu, gpu_colour)
+}
+
+/// A word for a row whose processes are not simply running.
+fn state(used: &Use) -> Option<&'static str> {
+    if used.stuck > 0 {
+        Some("stuck")
+    } else if used.paused > 0 {
+        Some("paused")
+    } else {
+        None
+    }
 }
 
 /// What `/` finds a process by besides its name. The row has no room for any of
@@ -844,8 +861,8 @@ impl Screen for Tasks {
             let key = Key::App(app.name.clone());
             let open = self.is_open(&key);
             let mut row = Row::leaf(app.name.clone());
-            if app.used.stuck > 0 {
-                row = row.detail("stuck");
+            if let Some(state) = state(&app.used) {
+                row = row.detail(state);
             }
             (row.group, row.expanded) = (true, open);
             put(key, columns(row, &app.used, known, cards));
@@ -876,11 +893,7 @@ impl Screen for Tasks {
                         } else {
                             String::new()
                         },
-                        if p.used.stuck > 0 {
-                            "stuck".into()
-                        } else {
-                            String::new()
-                        },
+                        state(&p.used).unwrap_or_default().into(),
                     ];
                     let notes: Vec<String> = notes.into_iter().filter(|n| !n.is_empty()).collect();
                     if !notes.is_empty() {
@@ -894,12 +907,8 @@ impl Screen for Tasks {
                 for q in &p.processes {
                     let mut row = Row::leaf(crate::apps::name(&q.proc).0);
                     row.depth = if lone { 1 } else { 2 } + q.depth.min(6);
-                    let stuck = if q.used.stuck > 0 {
-                        " \u{b7} stuck"
-                    } else {
-                        ""
-                    };
-                    let detail = format!("{}{stuck}", q.proc.id.0);
+                    let state = state(&q.used).map(|s| format!(" \u{b7} {s}"));
+                    let detail = format!("{}{}", q.proc.id.0, state.unwrap_or_default());
                     row = findable(row.detail(detail), &q.proc);
                     put(Key::Process(q.proc.id), columns(row, &q.used, known, cards));
                 }
@@ -1267,6 +1276,15 @@ impl Tasks {
         let mut out = vec![fact("pid", &p.id.0.to_string())];
         if let Some(tty) = &p.tty {
             out.push(fact("terminal", tty));
+        }
+        if p.nice > 0 {
+            out.push(fact(
+                "priority",
+                &format!(
+                    "lowered {DIM}(nice {}): it runs when nothing else wants to{OFF}",
+                    p.nice
+                ),
+            ));
         }
         if let Some(cwd) = &p.cwd {
             out.push(fact("folder", &shown(cwd)));
@@ -1812,6 +1830,28 @@ mod tests {
                 assert!(width(&tui_core::width::unstyled(&line)) <= 60, "{line:?}");
             }
         }
+    }
+
+    /// A paused desktop answers no key, so nothing could let it go on.
+    #[test]
+    fn the_desktop_is_not_offered_a_pause() {
+        let t0 = Instant::now();
+        let read = move || {
+            let mut shell = proc(42, 1, &["gnome-shell"]);
+            shell.unit =
+                "/user.slice/user-1.slice/user@1.service/session.slice/org.gnome.Shell@user.service"
+                    .into();
+            sample(t0, vec![shell, proc(100, 1, &["term"])])
+        };
+        let s = Tasks::reading(Box::new(read), 100, Names::default());
+        let labels = |key: Key| {
+            let mut end = s.end(&key).unwrap();
+            end.rows().into_iter().map(|r| r.label).collect::<Vec<_>>()
+        };
+        assert!(labels(Key::Program((42, 42)))
+            .iter()
+            .all(|l| !l.starts_with("pause")));
+        assert!(labels(Key::App("Term".into())).contains(&"pause it".to_string()));
     }
 
     /// Near its limit, or busy and slow, is said beside the verdict.

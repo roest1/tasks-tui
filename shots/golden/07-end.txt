@@ -1,34 +1,34 @@
 End claude pts/3 · dotfiles?
- [ leave it running ]                         │This ends 6 processes.
-   ask it to close     it can save first      │
-   force it to stop     unsaved work is lost  │claude 2041
-                                              │bash -c 2042
-                                              │cargo 2043
-                                              │rustc 2044
-                                              │rustc 2045
-                                              │rustc 2046
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
+ [ leave it running ]                               │This ends 6 processes.
+   ask it to close     it can save first            │
+   force it to stop     unsaved work is lost        │claude 2041
+   pause it     it waits, holding its memory        │bash -c 2042
+   lower its priority     it runs when nothing els… │cargo 2043
+                                                    │rustc 2044
+                                                    │rustc 2045
+                                                    │rustc 2046
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
  enter does what the row says · / filter · < collapse · - back · ctrl-c quit

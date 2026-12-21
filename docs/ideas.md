@@ -10,10 +10,6 @@ this repo.
    file, no service. It answers "it was slow two minutes ago and now it is not".
 5. **Battery draw.** `/sys/class/power_supply/BAT*/power_now`, or `current_now` times
    `voltage_now`. The whole machine, on battery only; a dash on mains.
-6. **Gentler than ending.** Pause (`SIGSTOP`/`SIGCONT`) and lower priority (renice up, which
-   needs no root) from the same question `x` asks, through the same checked pidfd. "Let the
-   build run, but not against my editor." Raising priority back needs root, so the question
-   should say a lowered process stays lowered.
 
 ## Recording (later, and never on by itself)
 
@@ -65,7 +61,7 @@ own processes without root. That page is in its paid tier.
 
 **Worth taking:**
 
-- **Suspend, resume, priority** as verbs next to ending. The same as 6.
+- **Suspend, resume, priority** as verbs next to ending. Built, in `x`'s question.
 - **A self-test.** Built as `tasks --check`.
 - **A one-shot print** (`--snapshot` in the rebuild). It is useful over ssh and in scripts. For
   bug reports it should leave command lines and folders out unless asked. TMOG's issue tracker
