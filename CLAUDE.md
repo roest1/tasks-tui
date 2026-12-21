@@ -13,8 +13,8 @@ hostnames.
   called, `home` which app a control group is.
 - `src/gpu.rs` — the cards. NVIDIA through NVML, loaded at run time; AMD through `/sys` and
   each process's open graphics files.
-- `src/heat.rs` — how hot the processor and the drives are and how fast the processor runs,
-  from `/sys`. A sensor's name differs by maker: a new one goes in `CPU_CHIPS`.
+- `src/heat.rs` — how hot the processor and the drives are, how fast the processor runs and
+  what the machine draws from its battery, from `/sys`. A sensor's name differs by maker: a new one goes in `CPU_CHIPS`.
 - `src/draw.rs` — meters and charts, in characters.
 - `src/verdict.rs` — the top line.
 - `src/screen.rs` — the list.

@@ -758,6 +758,18 @@ fn heat_lines(h: &crate::heat::Heat) -> Vec<String> {
     for d in &h.disks {
         out.push(fact(&d.name, &degrees(d.celsius, d.limit)));
     }
+    if let Some(b) = &h.battery {
+        let left = b
+            .percent
+            .map(|p| format!(", {p:.0}% left"))
+            .unwrap_or_default();
+        let said = match (b.draining, b.watts) {
+            (true, Some(w)) => format!("{w:.1} W {DIM}drawn by the whole machine{left}{OFF}"),
+            (true, None) => format!("in use {DIM}(what it draws is not said){left}{OFF}"),
+            (false, _) => format!("on mains {DIM}{}{OFF}", left.trim_start_matches(", ")),
+        };
+        out.push(fact("battery", &said));
+    }
     out
 }
 
@@ -955,8 +967,16 @@ impl Screen for Tasks {
             None => "\u{2013}".into(),
         };
         let used = self.now.memory_total - self.now.memory_available.min(self.now.memory_total);
+        // On battery, what it draws is worth a glance: it is the time left.
+        let draw = match &self.now.heat.battery {
+            Some(b) if b.draining => match b.watts {
+                Some(w) => format!(" \u{b7} on battery, {w:.0} W"),
+                None => " \u{b7} on battery".into(),
+            },
+            _ => String::new(),
+        };
         let mut machine = Row::leaf(self.now.host.clone())
-            .detail("whole machine")
+            .detail(format!("whole machine{draw}"))
             .badged(rpad(&cpu, 5), GRY)
             .badged(rpad("", 5), GRY)
             .badged(rpad(&bytes(used), 6), GRY)
@@ -2164,6 +2184,11 @@ mod tests {
                     celsius: 48.0,
                     limit: None,
                 }],
+                battery: Some(crate::heat::Battery {
+                    draining: true,
+                    watts: Some(12.34),
+                    percent: Some(64.0),
+                }),
             };
             s
         };
@@ -2180,6 +2205,12 @@ mod tests {
             "{pane}"
         );
         assert!(pane.contains("nvme0       48 \u{b0}C"), "{pane}");
+        assert!(pane.contains("battery     12.3 W drawn by the whole machine, 64% left"));
+        let rows = s.rows();
+        assert_eq!(
+            rows[1].detail.as_deref(),
+            Some("whole machine \u{b7} on battery, 12 W")
+        );
     }
 
     /// Swap is said where there is some, and only there.
