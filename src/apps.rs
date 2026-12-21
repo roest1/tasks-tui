@@ -16,6 +16,8 @@ pub struct Use {
     pub cpu: f64,
     pub wait: Option<f64>,
     pub memory: u64,
+    /// Bytes moved out to swap.
+    pub swap: Option<u64>,
     /// Bytes a second.
     pub disk: Option<f64>,
     /// Percent of one card, so a program that fills two is at 200.
@@ -34,6 +36,10 @@ impl Use {
         self.cpu += other.cpu;
         self.wait = sum(self.wait, other.wait);
         self.memory += other.memory;
+        self.swap = match (self.swap, other.swap) {
+            (None, None) => None,
+            (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
+        };
         self.disk = sum(self.disk, other.disk);
         self.gpu = sum(self.gpu, other.gpu);
         self.gpu_memory = match (self.gpu_memory, other.gpu_memory) {
@@ -200,6 +206,7 @@ fn usage(old: Option<&Sample>, new: &Sample, hz: u64) -> HashMap<Id, Use> {
                     .waited
                     .map(|n| rate(n, was.and_then(|w| w.waited), 1e9) * 100.0),
                 memory: p.memory,
+                swap: p.swap,
                 disk: p.disk.map(|n| rate(n, was.and_then(|w| w.disk), 1.0)),
                 gpu,
                 gpu_memory,
@@ -752,6 +759,8 @@ pub(crate) mod tests {
             ticks: 0,
             memory_total: 0,
             memory_available: 0,
+            swap_total: None,
+            swap_free: 0,
             pressure: Pressure::default(),
             killed: None,
             units: HashMap::new(),

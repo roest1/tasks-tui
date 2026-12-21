@@ -11,15 +11,15 @@
            bash -c     2042           0     0     0 │
              cargo     2043          2%    1%     0 │CPU         97% of 8 CPUs
                rustc     2044      190%  210%     0 │memory      13.0G of 32.0G
-               rustc     2045      180%  190%     0 │processes   31
-               rustc     2046      175%  205%     0 │
-     ▸ train.py · tides            140%   59%  106% │CPU over time
-     wezterm-gui                     6%    4%     0 │                            ▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▇
-     ▸ github · lighthouse           1%    1%     0 │                            ████████████████████████████████
+               rustc     2045      180%  190%     0 │swap        1.0G of 8.0G
+               rustc     2046      175%  205%     0 │processes   31
+     ▸ train.py · tides            140%   59%  106% │
+     wezterm-gui                     6%    4%     0 │CPU over time
+     ▸ github · lighthouse           1%    1%     0 │                            ▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▇
      ▸ claude pts/4 · dotfiles       1%     0     0 │                            ████████████████████████████████
-     ▸ theme · dotfiles               0     0     0 │▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅████████████████████████████████
-     bash · ~     idle                0     0     0 │last 2 min                                          peak 99%
-     wl-copy     detached             0     0     0 │
+     ▸ theme · dotfiles               0     0     0 │                            ████████████████████████████████
+     bash · ~     idle                0     0     0 │▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅████████████████████████████████
+     wl-copy     detached             0     0     0 │last 2 min                                          peak 99%
    ▸ Browser                        62%   52%    1% │
    ▸ desktop services               10%    8%    2% │
    ▸ system services     stuck       3%    2%     0 │

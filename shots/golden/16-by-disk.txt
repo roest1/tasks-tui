@@ -11,15 +11,15 @@
          claude     2041            4%      0     0 │
            bash -c     2042          0      0     0 │CPU         97% of 8 CPUs
              cargo     2043         2%     1M     0 │memory      13.0G of 32.0G
-               rustc     2044     190%     6M     0 │processes   31
-               rustc     2045     180%     4M     0 │
-               rustc     2046     175%     2M     0 │CPU over time
-     ▸ claude pts/4 · dotfiles      1%      0     0 │                            ▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▇
-     wezterm-gui                    6%      0     0 │                            ████████████████████████████████
+               rustc     2044     190%     6M     0 │swap        1.0G of 8.0G
+               rustc     2045     180%     4M     0 │processes   31
+               rustc     2046     175%     2M     0 │
+     ▸ claude pts/4 · dotfiles      1%      0     0 │CPU over time
+     wezterm-gui                    6%      0     0 │                            ▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▇
      ▸ github · lighthouse          1%      0     0 │                            ████████████████████████████████
-     ▸ theme · dotfiles              0      0     0 │▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅████████████████████████████████
-     bash · ~     idle               0      0     0 │last 2 min                                          peak 99%
-     wl-copy     detached            0      0     0 │
+     ▸ theme · dotfiles              0      0     0 │                            ████████████████████████████████
+     bash · ~     idle               0      0     0 │▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅████████████████████████████████
+     wl-copy     detached            0      0     0 │last 2 min                                          peak 99%
    ▸ system services     stuck      3%     4M     0 │
    ▸ Browser                       62%      0    1% │
    ▸ desktop services              10%      0    2% │

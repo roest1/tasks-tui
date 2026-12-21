@@ -14,7 +14,7 @@ src=$HOME/src
 
 # proc PID PPID TTY UNIT FOLDER CPU% WAIT% MEMORY_MB DISK_MB/s NAME ARG...
 # TTY is the number of a pts, or -. DISK is - for a process of somebody else.
-# STATE in the environment is its state, S unless set.
+# STATE in the environment is its state, S unless set, and SWAP its kB in swap.
 proc() {
 	local pid=$1 ppid=$2 tty=$3 unit=$4 cwd=$5 cpu=$6 wait=$7 mem=$8 disk=$9 name=${10} turn dir
 	shift 10
@@ -30,6 +30,7 @@ proc() {
 		echo "$((mem * 256 + 500)) $((mem * 256 + 500)) 500 0 0 0 0" >"$dir/statm"
 		printf '%s\0' "$@" >"$dir/cmdline"
 		ln -sfn "$cwd" "$dir/cwd"
+		printf 'Name:\t%s\nVmSwap:\t%s kB\n' "$name" "${SWAP:-0}" >"$dir/status"
 		[ "$disk" = - ] || printf 'read_bytes: %s\nwrite_bytes: 0\n' $((turn * disk * 1048576)) >"$dir/io"
 	done
 }
@@ -54,7 +55,8 @@ for turn in 0 1; do
 		echo "cpu $((turn * 776)) 0 0 $((turn * 24)) 0 0 0 0 0 0"
 		for c in 0 1 2 3 4 5 6 7; do echo "cpu$c 0 0 0 0 0 0 0 0 0 0"; done
 	} >"$p/stat"
-	printf 'MemTotal: %s kB\nMemAvailable: %s kB\n' $((32 * 1048576)) $((19 * 1048576)) >"$p/meminfo"
+	printf 'MemTotal: %s kB\nMemAvailable: %s kB\nSwapTotal: %s kB\nSwapFree: %s kB\n' \
+		$((32 * 1048576)) $((19 * 1048576)) $((8 * 1048576)) $((7 * 1048576)) >"$p/meminfo"
 	waits "$p/pressure" "" 34 0 2
 	g=$world/$turn/cgroup
 	waits "$g$term" .pressure 33 0 1
@@ -103,7 +105,7 @@ proc 2060 2000 5 $term "$HOME" 0 0 2 0 bash -bash
 proc 2070 1 - $term "$HOME" 0 0 1 0 wl-copy wl-copy
 
 proc 3000 1 - $web "$HOME" 22 14 420 0 browser /usr/bin/browser
-proc 3001 3000 - $web "$HOME" 31 26 610 0 browser /usr/bin/browser --type=renderer
+SWAP=$((700 * 1024)) proc 3001 3000 - $web "$HOME" 31 26 610 0 browser /usr/bin/browser --type=renderer
 proc 3002 3000 - $web "$HOME" 9 12 180 0 browser /usr/bin/browser --type=gpu
 
 mkdir -p "$world/applications"
