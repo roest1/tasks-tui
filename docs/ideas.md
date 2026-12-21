@@ -9,11 +9,6 @@ this repo.
 1. **Killed for memory.** Each control group's `memory.events` counts `oom_kill`, readable
    without root. "The kernel ended a process of Firefox for memory 3 min ago" answers why a
    tab died. It belongs beside the verdict, as what happened, not who caused it.
-2. **A disk column.** Already read: `/proc/<pid>/io` per process (our own only) and `io.stat`
-   per control group (everyone's). Today the rate is only in the pane (`screen.rs`, `fact("disk", …)`)
-   and in the verdict. One column, read and write together, and a key for `s`. It can give way
-   for a name as `gpu` makes `wait` give way. Split read from write only if a case shows the
-   split changes what someone does.
 3. **Rewind while open.** Keep the last N samples in memory and step back through them. No
    file, no service. It answers "it was slow two minutes ago and now it is not".
 4. **Too hot, or held back.** CPU temperature from `/sys/class/hwmon` (`coretemp`, `k10temp`)

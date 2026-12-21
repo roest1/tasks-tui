@@ -34,6 +34,7 @@ enum Sort {
     Cpu,
     Wait,
     Memory,
+    Disk,
     Gpu,
 }
 
@@ -181,6 +182,8 @@ impl Tasks {
                 Sort::Cpu => u.cpu.round() as u64,
                 Sort::Wait => u.wait.unwrap_or(0.0).round() as u64,
                 Sort::Memory => memory,
+                // In steps of 100K a second: a few writes come and go.
+                Sort::Disk => (u.disk.unwrap_or(0.0) / 102_400.0).round() as u64,
                 Sort::Gpu => u.gpu.unwrap_or(0.0).round() as u64,
             };
             // A model loaded and waiting holds a card without loading it.
@@ -440,8 +443,8 @@ struct Held {
     to: Vec<(Key, usize)>,
 }
 
-/// CPU, waiting, memory and, on a machine with a card, GPU, each as wide on
-/// every row, so they are columns.
+/// CPU, waiting, memory, disk and, on a machine with a card, GPU, each as wide
+/// on every row, so they are columns.
 fn columns(row: Row, used: &Use, known: bool, cards: bool) -> Row {
     let share = |n: Option<f64>, high: f64| match n.filter(|_| known) {
         None => (rpad("\u{2013}", 5), FAINT),
@@ -453,10 +456,16 @@ fn columns(row: Row, used: &Use, known: bool, cards: bool) -> Row {
     };
     let (cpu, cpu_colour) = share(Some(used.cpu), 90.0);
     let (wait, wait_colour) = share(used.wait, 10.0);
+    let (disk, disk_colour) = match used.disk.filter(|_| known) {
+        None => ("\u{2013}".into(), FAINT),
+        Some(n) if n < 512.0 => ("0".into(), FAINT),
+        Some(n) => (bytes(n as u64), GRY),
+    };
     let row = row
         .badged(cpu, cpu_colour)
         .badged(wait, wait_colour)
-        .badged(rpad(&own(used.memory), 6), GRY);
+        .badged(rpad(&own(used.memory), 6), GRY)
+        .badged(rpad(&disk, 6), disk_colour);
     if !cards {
         return row;
     }
@@ -635,7 +644,8 @@ impl Screen for Tasks {
         head = head
             .badged(rpad("cpu", 5), mark(Sort::Cpu))
             .badged(rpad("wait", 5), mark(Sort::Wait))
-            .badged(rpad("memory", 6), mark(Sort::Memory));
+            .badged(rpad("memory", 6), mark(Sort::Memory))
+            .badged(rpad("disk/s", 6), mark(Sort::Disk));
         if cards {
             head = head.badged(rpad("gpu", 5), mark(Sort::Gpu));
         }
@@ -649,7 +659,8 @@ impl Screen for Tasks {
             .detail("whole machine")
             .badged(rpad(&cpu, 5), GRY)
             .badged(rpad("", 5), GRY)
-            .badged(rpad(&bytes(used), 6), GRY);
+            .badged(rpad(&bytes(used), 6), GRY)
+            .badged(rpad("", 6), GRY);
         if cards {
             machine = machine.badged(rpad("", 5), GRY);
         }
@@ -662,6 +673,7 @@ impl Screen for Tasks {
                 .badged(rpad("", 5), GRY)
                 .badged(rpad("", 5), GRY)
                 .badged(rpad(&memory, 6), GRY)
+                .badged(rpad("", 6), GRY)
                 .badged(rpad(&load, 5), if full { YEL } else { GRY });
             put(Key::Gpu(i), row);
         }
@@ -719,17 +731,17 @@ impl Screen for Tasks {
             }
         }
         self.shown = keys;
-        // Four columns leave a name little room, and a name that is cut loses
-        // its folder, which is what tells two sessions apart. Waiting goes
-        // first: the verdict and the pane say it too.
-        if cards {
-            let gives: &'static [&'static [usize]] = match self.sort {
-                Sort::Wait => &[&[2]],
-                _ => &[&[1]],
-            };
-            for row in rows.iter_mut().filter(|r| !r.badges.is_empty()) {
-                row.spare = gives;
-            }
+        // Five columns leave a name little room, and a name that is cut loses
+        // its folder, which is what tells two sessions apart. Disk goes first,
+        // then waiting: the pane says both, and the verdict says waiting. Never
+        // the column the list is sorted by.
+        let gives: &'static [&'static [usize]] = match self.sort {
+            Sort::Disk => &[&[1], &[2]],
+            Sort::Wait => &[&[3], &[2]],
+            _ => &[&[3], &[1]],
+        };
+        for row in rows.iter_mut().filter(|r| !r.badges.is_empty()) {
+            row.spare = gives;
         }
         rows
     }
@@ -739,6 +751,7 @@ impl Screen for Tasks {
             Sort::Cpu => "cpu",
             Sort::Wait => "wait",
             Sort::Memory => "memory",
+            Sort::Disk => "disk",
             Sort::Gpu => "gpu",
         };
         let asks = self.to_end(&self.on);
@@ -879,8 +892,9 @@ impl Screen for Tasks {
                 self.sort = match self.sort {
                     Sort::Cpu => Sort::Wait,
                     Sort::Wait => Sort::Memory,
-                    Sort::Memory if !self.now.gpus.is_empty() => Sort::Gpu,
-                    Sort::Memory | Sort::Gpu => Sort::Cpu,
+                    Sort::Memory => Sort::Disk,
+                    Sort::Disk if !self.now.gpus.is_empty() => Sort::Gpu,
+                    Sort::Disk | Sort::Gpu => Sort::Cpu,
                 };
                 self.order();
                 Flow::Retarget
@@ -1482,7 +1496,7 @@ mod tests {
         let second = pane(&mut s, "Card #1");
         // Neither is loading it: the one holding more comes first.
         assert!(second.find("serve") < second.find("train"), "{second}");
-        for _ in 0..3 {
+        for _ in 0..4 {
             s.on_action(Action::Key('s'), 1);
         }
         assert_eq!(s.sort, Sort::Gpu);

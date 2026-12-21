@@ -6,7 +6,7 @@
                                                     │CPU         3% of one CPU
    ▸ WezTerm                699%  672%   4.5G  106% │waiting     2% ready to run, no CPU free
    ▸ Browser                 62%   52%   1.2G    1% │memory      210M of its own
-   ▾ desktop services        10%    8%   338M    2% │disk        not measured
+   ▾ desktop services        10%    8%   338M    2% │disk        4M/s
      gnome-shell              9%    7%   310M    2% │processes   1
      pipewire                 1%    1%    14M     0 │
      systemd                   0     0    14M     0 │pid         800

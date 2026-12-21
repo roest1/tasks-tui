@@ -1,0 +1,34 @@
+● Slow: waiting for CPU 34% of the last 10 seconds · waiting most: WezTerm · using most: rustc, run by claude (WezTerm)
+   app                             cpu disk/s   gpu │lighthouse
+ [ lighthouse ]   whole machine    97%              │
+   RTX 6000 Ada #0                              97% │Slow: waiting for CPU 34% of the last 10 seconds · waiting most: WezTerm ·
+   RTX 6000 Ada #1                              12% │using most: rustc, run by claude (WezTerm)
+                                                    │
+   ▾ WezTerm                      699%    27M  106% │waiting for                                 10 s   1 min   5 min
+     ▸ train.py · tides           140%    14M  106% │CPU         ▉▉▉▉▉▉│▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉   34%     17%      6%
+     ▾ claude pts/3 · dotfiles    551%    13M     0 │memory      ▉▉▉▉▉▉│▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉    0%      0%      0%
+       bash     2040                 0      0     0 │disk        ▉▉▉▉▉▉│▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉    2%      1%      0%
+         claude     2041            4%      0     0 │
+           bash -c     2042          0      0     0 │CPU         97% of 8 CPUs
+             cargo     2043         2%     1M     0 │memory      13.0G of 32.0G
+               rustc     2044     190%     6M     0 │processes   30
+               rustc     2045     180%     4M     0 │
+               rustc     2046     175%     2M     0 │CPU over time
+     ▸ claude pts/4 · dotfiles      1%      0     0 │                            ▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▇
+     wezterm-gui                    6%      0     0 │                            ████████████████████████████████
+     ▸ github · lighthouse          1%      0     0 │                            ████████████████████████████████
+     ▸ theme · dotfiles              0      0     0 │▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅████████████████████████████████
+     bash · ~     idle               0      0     0 │last 2 min                                          peak 99%
+     wl-copy     detached            0      0     0 │
+   ▸ system services                3%     4M     0 │
+   ▸ Browser                       62%      0    1% │
+   ▸ desktop services              10%      0    2% │
+   ▸ kernel                         1%      –     – │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+ enter open · s sort: disk · / filter · < collapse · ctrl-c quit

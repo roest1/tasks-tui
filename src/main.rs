@@ -26,6 +26,7 @@ fn main() -> std::io::Result<()> {
             println!("  cpu     100% is one CPU kept busy");
             println!("  wait    time ready to run with no CPU free");
             println!("  memory  its own, without what it shares with others");
+            println!("  disk/s  read and written a second: an app's whole, a process's if yours");
             println!("  \u{2013}       not measured, which is not the same as 0");
             println!();
             println!("  j/k move \u{b7} h/l close/open, or across \u{b7} gg/G ends");

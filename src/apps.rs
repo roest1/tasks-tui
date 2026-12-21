@@ -118,13 +118,11 @@ pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> 
     homes
         .into_iter()
         .map(|(home, procs)| {
-            let programs = match &home {
+            let mut programs = match &home {
                 Home::App(_) => programs(&procs, &used),
                 Home::Services(_) => services(&procs, &used),
                 Home::Kernel => kernel(&procs, &used),
             };
-            let mut total = Use::default();
-            programs.iter().for_each(|p| total.add(&p.used));
             let mut units: Vec<String> = procs
                 .iter()
                 .filter(|p| !p.kernel)
@@ -132,6 +130,21 @@ pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> 
                 .collect();
             units.sort();
             units.dedup();
+            // A control group tells its disk use to anyone, and a process only
+            // to its owner. A service is one group.
+            if let Home::Services(_) = home {
+                for p in &mut programs {
+                    let unit = &p.processes[0].proc.unit;
+                    if let Some(rate) = disk_rate(old, new, unit) {
+                        p.used.disk = Some(rate);
+                    }
+                }
+            }
+            let mut total = Use::default();
+            programs.iter().for_each(|p| total.add(&p.used));
+            if let (Home::App(_), Some(rate)) = (&home, units_disk(old, new, &units)) {
+                total.disk = Some(rate);
+            }
             App {
                 name: match home {
                     // A hash says nothing. What runs in it does, and the hash
@@ -216,6 +229,12 @@ pub fn disk_rate(old: Option<&Sample>, new: &Sample, unit: &str) -> Option<f64> 
     let of = |s: &Sample| s.units.get(unit).and_then(|u: &Unit| u.disk);
     (secs > 0.0).then_some(())?;
     Some(of(new)?.saturating_sub(of(old)?) as f64 / secs)
+}
+
+/// The sum over control groups, where any of them says.
+fn units_disk(old: Option<&Sample>, new: &Sample, units: &[String]) -> Option<f64> {
+    let rates = units.iter().filter_map(|u| disk_rate(old, new, u));
+    rates.fold(None, |sum, r| Some(sum.unwrap_or(0.0) + r))
 }
 
 fn home(unit: &str) -> Home {
@@ -943,6 +962,46 @@ pub(crate) mod tests {
         assert_eq!(used[&(200, 200)].cpu, 25.0);
         assert_eq!(used[&(100, 999)].cpu, 10.0);
         assert_eq!(usage(None, &b, 100)[&(100, 100)].cpu, 0.0);
+    }
+
+    /// A process of somebody else's hides its disk use, and its control group
+    /// does not.
+    #[test]
+    fn disk_use_is_told_by_control_group() {
+        let t0 = Instant::now();
+        let world = |at, bytes: u64| {
+            let mut db = proc(300, 1, &["db"]);
+            (db.unit, db.disk) = ("/system.slice/db.service".into(), None);
+            let mut term = proc(100, 1, &["term"]);
+            term.disk = Some(bytes / 2);
+            let mut s = sample(at, vec![db, term]);
+            for (unit, n) in [("/system.slice/db.service", bytes), (TERM, bytes)] {
+                let disk = Some(n);
+                let u = Unit {
+                    disk,
+                    ..Unit::default()
+                };
+                s.units.insert(unit.into(), u);
+            }
+            s
+        };
+        let (a, b) = (world(t0, 0), world(t0 + Duration::from_secs(2), 4000));
+        let apps = group(Some(&a), &b, 100, &mut Names::default());
+        let app = |name: &str| apps.iter().find(|x| x.name == name).unwrap();
+        let services = app(SYSTEM);
+        assert_eq!(services.used.disk, Some(2000.0));
+        assert_eq!(services.programs[0].used.disk, Some(2000.0));
+        assert_eq!(services.programs[0].processes[0].used.disk, None);
+        // The whole group, and not only what its processes say.
+        let term = app("Term");
+        assert_eq!(term.used.disk, Some(2000.0));
+        assert_eq!(term.programs[0].used.disk, Some(1000.0));
+        // Not known before there are two samples.
+        let apps = group(None, &b, 100, &mut Names::default());
+        assert_eq!(
+            apps.iter().find(|x| x.name == SYSTEM).unwrap().used.disk,
+            None
+        );
     }
 
     #[test]

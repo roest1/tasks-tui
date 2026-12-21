@@ -29,6 +29,8 @@ hostnames.
   most is named beside it, as that and no more.
 - **Waiting time is summed over `/proc/<pid>/task/*/schedstat`.** `/proc/<pid>/schedstat` is
   the main thread's alone: 16 s against 27 s for a terminal emulator.
+- **An app's disk use is its control group's** (`io.stat`), which anyone may read.
+  `/proc/<pid>/io` is its owner's alone, so a process row of somebody else's has a dash.
 - **Memory is resident less shared.** Summing whole resident sizes counts a browser's
   libraries once for each of its processes.
 - **A signal goes through a pidfd whose start time was checked after it was opened.** A pid is
