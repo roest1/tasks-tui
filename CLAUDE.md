@@ -27,6 +27,9 @@ hostnames.
 - **What was not measured is `None`, and a dash on screen.** Never 0.
 - **The verdict never says who caused it.** Pressure shows who waits. The program using the
   most is named beside it, as that and no more.
+- **A process killed for memory is told by what it was in** (`verdict::killed`), from each
+  group's `memory.events` and `/proc/vmstat`. A group seen for the first time is not news:
+  its count may be from yesterday. What it was in is not what ran out.
 - **Waiting time is summed over `/proc/<pid>/task/*/schedstat`.** `/proc/<pid>/schedstat` is
   the main thread's alone: 16 s against 27 s for a terminal emulator.
 - **An app's disk use is its control group's** (`io.stat`), which anyone may read.

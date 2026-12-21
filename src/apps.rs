@@ -749,6 +749,7 @@ pub(crate) mod tests {
             memory_total: 0,
             memory_available: 0,
             pressure: Pressure::default(),
+            killed: None,
             units: HashMap::new(),
             gpus: Vec::new(),
             procs,

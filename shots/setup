@@ -65,6 +65,9 @@ for turn in 0 1; do
 	# Its process is somebody else's and hides its disk use. Its group does not.
 	printf '259:0 rbytes=%s wbytes=%s\n' $((turn * 3145728)) $((turn * 1048576)) \
 		>"$g/system.slice/postgresql.service/io.stat"
+	# Killed for memory once, before tasks was started: not news, but said.
+	printf 'low 0\nhigh 0\nmax 0\noom 1\noom_kill 1\n' >"$g/system.slice/postgresql.service/memory.events"
+	echo "oom_kill 1" >"$p/vmstat"
 done
 
 proc 1 0 - /init.scope / 0 0 12 - systemd /usr/lib/systemd/systemd

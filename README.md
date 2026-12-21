@@ -5,6 +5,7 @@
 ![tasks on a made-up machine: the verdict on top, WezTerm opened into the programs running in it](docs/media/app.png)
 
 - **The top line is the verdict.** It says whether anything is kept waiting for CPU, memory or disk, who waits the most, and who uses the most. The measure is the kernel's own [pressure stall information](https://docs.kernel.org/accounting/psi.html), so a machine that is busy while nothing waits is not called slow.
+- **What the kernel ended for want of memory is said** on the top line for ten minutes, by the app or service it was in, and listed in the machine's pane while `tasks` is open. Whose memory ran out is not: that is a cause.
 - **A terminal is not an answer.** The kernel counts everything started in a terminal as that terminal. Here it opens into what is running in it: a build, a Python script by its own name, each copy of a program by its folder and, if that is not enough, its terminal.
 - **`x` ends a program.** It lists what would be ended, and opens on the choice that does nothing. Asking lets a program save first; forcing does not. The prompt a program was typed at is left alone, so ending a build does not close its terminal. Where `x` cannot end something it is not offered, and the pane says why: what belongs to root or another user, and your own systemd, which is your whole login.
 - **Every NVIDIA and AMD card has a row,** with its load, memory, temperature, power and the programs on it. NVIDIA's library is looked for when `tasks` starts, so the same build runs on a machine without one.

@@ -6,7 +6,7 @@ use crate::collect::{Id, Machine, Pressure, Proc, Sample, Wait};
 use crate::draw::{colour, meter, History, BOLD, DIM, FAINT, GRN, GRY, OFF, RED, YEL};
 use crate::end::{theirs, End};
 use crate::gpu::{made_up, Cards, Gpu};
-use crate::verdict::{busiest, judge, Verdict, SLOW, THINGS};
+use crate::verdict::{busiest, judge, killed, Verdict, SLOW, THINGS};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
@@ -16,6 +16,17 @@ use tui_core::{Action, Flow, Pane, Row, Screen, Tick};
 
 /// Often enough to watch, seldom enough to read a number before it changes.
 const EVERY: Duration = Duration::from_secs(2);
+/// How long a process the kernel ended for memory is said on the top line.
+const RECENT: Duration = Duration::from_secs(600);
+
+/// Processes the kernel ended for want of memory while `tasks` watched.
+#[derive(Debug, Clone)]
+struct Kill {
+    /// What they were in. `None` when that has gone with them.
+    what: Option<String>,
+    n: u64,
+    at: Instant,
+}
 
 /// What a row is, and stays, while the list is sorted again around it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -46,6 +57,8 @@ pub struct Tasks {
     now: Sample,
     apps: Vec<App>,
     verdict: Verdict,
+    /// Oldest first.
+    kills: Vec<Kill>,
     cpu_history: History,
     gpu_history: Vec<History>,
     sort: Sort,
@@ -131,6 +144,7 @@ impl Tasks {
             now,
             apps: Vec::new(),
             verdict: Verdict::Unknown,
+            kills: Vec::new(),
             cpu_history: History::default(),
             gpu_history: Vec::new(),
             sort: Sort::Cpu,
@@ -169,6 +183,10 @@ impl Tasks {
     fn arrange(&mut self) {
         self.apps = group(self.old.as_ref(), &self.now, self.hz, &mut self.names);
         self.verdict = judge(self.old.as_ref(), &self.now, &self.apps);
+        for (what, n) in killed(self.old.as_ref(), &self.now, &self.apps) {
+            let at = self.now.at;
+            self.kills.push(Kill { what, n, at });
+        }
         self.order();
     }
 
@@ -176,6 +194,40 @@ impl Tasks {
     fn counted<'a>(&self, units: impl IntoIterator<Item = &'a String>) -> bool {
         let mut units = units.into_iter().filter_map(|u| self.now.units.get(u));
         units.any(|u| u.disk.is_some())
+    }
+
+    /// The verdict, and what the kernel ended for memory lately. Not the
+    /// cause: whose memory ran out is not known.
+    fn headline(&self) -> String {
+        let mut line = self.verdict.line();
+        let now = self.now.at;
+        let recent: Vec<&Kill> = (self.kills.iter().rev())
+            .take_while(|k| now.duration_since(k.at) < RECENT)
+            .collect();
+        if let Some(last) = recent.first() {
+            let mut names: Vec<String> = Vec::new();
+            for k in &recent {
+                let name = k.what.clone().unwrap_or("something that has gone".into());
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            line += &format!(
+                " \u{b7} killed for memory {}: {}",
+                ago(now.duration_since(last.at)),
+                names.join(", ")
+            );
+        }
+        line
+    }
+
+    /// Processes the kernel ended for memory in these control groups, since
+    /// each was made.
+    fn killed_in<'a>(&self, units: impl IntoIterator<Item = &'a String>) -> Option<u64> {
+        let all = units
+            .into_iter()
+            .filter_map(|u| self.now.units.get(u)?.killed);
+        Some(all.sum::<u64>()).filter(|&n| n > 0)
     }
 
     fn order(&mut self) {
@@ -520,6 +572,14 @@ fn bytes(n: u64) -> String {
     }
 }
 
+fn ago(d: Duration) -> String {
+    match d.as_secs() {
+        0..60 => "just now".into(),
+        s @ 60..3600 => format!("{} min ago", s / 60),
+        s => format!("{} h ago", s / 3600),
+    }
+}
+
 fn wait_lines(p: &Pressure, cols: u16) -> Vec<String> {
     let cells = (cols as usize).saturating_sub(40).clamp(6, 30);
     let mut out = vec![format!(
@@ -634,7 +694,7 @@ impl Screen for Tasks {
             Verdict::Waiting { percent, .. } if *percent >= SLOW => RED,
             Verdict::Waiting { .. } | Verdict::Gpu { .. } => YEL,
         };
-        let line = truncate(&self.verdict.line(), terminal_cells().saturating_sub(3));
+        let line = truncate(&self.headline(), terminal_cells().saturating_sub(3));
         format!("{} {BOLD}{line}", colour(index, "\u{25cf}"))
     }
 
@@ -785,9 +845,26 @@ impl Screen for Tasks {
             Key::Machine => {
                 out.push(format!("{BOLD}{}{OFF}", self.now.host));
                 out.push(String::new());
-                out.extend(wrap_words(&self.verdict.line(), cells));
+                out.extend(wrap_words(&self.headline(), cells));
                 out.push(String::new());
                 out.extend(wait_lines(&self.now.pressure, cols));
+                if !self.kills.is_empty() {
+                    out.push(String::new());
+                    out.push(format!("{DIM}killed for want of memory, while open{OFF}"));
+                    for k in self.kills.iter().rev() {
+                        let what = k.what.as_deref().unwrap_or("something that has gone");
+                        let n = if k.n > 1 {
+                            format!(" \u{d7}{}", k.n)
+                        } else {
+                            String::new()
+                        };
+                        let when = ago(self.now.at.duration_since(k.at));
+                        out.push(format!(
+                            "{}{n} {DIM}{when}{OFF}",
+                            truncate(what, cells.saturating_sub(16))
+                        ));
+                    }
+                }
                 out.push(String::new());
                 let total = self.now.memory_total;
                 let used = total - self.now.memory_available.min(total);
@@ -827,6 +904,9 @@ impl Screen for Tasks {
                     out.push(fact("programs", &app.programs.len().to_string()));
                 }
                 out.push(fact("processes", &processes.to_string()));
+                if let Some(n) = self.killed_in(&app.units) {
+                    out.push(fact("killed", &format!("{n} for memory since it started")));
+                }
                 // The kernel measures a control group, and this is one.
                 if let [unit] = app.units.as_slice() {
                     if let Some(u) = self.now.units.get(unit) {
@@ -844,6 +924,13 @@ impl Screen for Tasks {
                 out.push(String::new());
                 out.extend(use_lines(&p.used, known, group));
                 out.push(fact("processes", &p.processes.len().to_string()));
+                // A service is a control group of its own.
+                if is_pile(app) {
+                    let unit = p.processes.first().map(|q| &q.proc.unit);
+                    if let Some(n) = self.killed_in(unit) {
+                        out.push(fact("killed", &format!("{n} for memory since it started")));
+                    }
+                }
                 if let Some(main) = p.processes.iter().find(|q| q.proc.id == p.main) {
                     out.push(String::new());
                     out.extend(self.about(main, cells));
@@ -1320,6 +1407,51 @@ mod tests {
         s.focus(was);
         assert!(matches!(tick(&mut s), Tick::Retarget));
         assert_eq!(s.on, Key::Process((111, 111)));
+    }
+
+    /// Said on the top line for ten minutes, and listed in the machine's pane
+    /// for as long as `tasks` is open.
+    #[test]
+    fn a_process_killed_for_memory_is_said() {
+        let t0 = Instant::now();
+        let mut turn = 0;
+        let read = move || {
+            let secs = [0, 2, 4, 700][turn.min(3)];
+            let n = [0, 0, 1, 1][turn.min(3)];
+            turn += 1;
+            let mut s = sample(
+                t0 + Duration::from_secs(secs),
+                vec![proc(100, 1, &["term"])],
+            );
+            let unit = crate::collect::Unit {
+                killed: Some(n),
+                ..Default::default()
+            };
+            s.units.insert(crate::apps::tests::TERM.into(), unit);
+            s.killed = Some(n);
+            s
+        };
+        let mut s = Tasks::reading(Box::new(read), 100, Names::default());
+        s.refresh();
+        assert!(!s.headline().contains("killed"));
+        s.refresh();
+        assert!(s
+            .headline()
+            .ends_with(" \u{b7} killed for memory just now: Term"));
+        let pane = |s: &mut Tasks| {
+            s.rows();
+            s.pane(1, 80, 40).lines.join("\n")
+        };
+        assert!(pane(&mut s).contains("killed for want of memory"));
+        let sel = at(&mut s, "Term");
+        assert!(s
+            .pane(sel, 80, 40)
+            .lines
+            .join("\n")
+            .contains("1 for memory since it started"));
+        s.refresh();
+        assert!(!s.headline().contains("killed"));
+        assert!(pane(&mut s).contains("11 min ago"));
     }
 
     #[test]
