@@ -42,7 +42,7 @@ pub struct User {
 /// The cards of this machine, with what has to be kept from one reading to the
 /// next.
 pub struct Cards {
-    nvml: Option<Nvml>,
+    nvml: Result<Nvml, String>,
     /// NVML's own time of the last process sample seen, by card.
     seen: HashMap<u32, u64>,
     amd: Vec<Amd>,
@@ -62,7 +62,7 @@ type Clients = HashMap<(String, String), u64>;
 impl Cards {
     pub fn of_this_machine() -> Self {
         Self {
-            nvml: Nvml::init().ok(),
+            nvml: Nvml::init().map_err(|e| e.to_string()),
             seen: HashMap::new(),
             amd: amd_cards(Path::new("/sys/class/drm")),
         }
@@ -70,7 +70,7 @@ impl Cards {
 
     pub fn sample(&mut self, procs: &[Proc]) -> Vec<Gpu> {
         let mut out = Vec::new();
-        if let Some(nvml) = &self.nvml {
+        if let Ok(nvml) = &self.nvml {
             for i in 0..nvml.device_count().unwrap_or(0) {
                 if let Ok(card) = nvml.device_by_index(i) {
                     out.push(nvidia(&card, self.seen.entry(i).or_default()));
@@ -82,6 +82,18 @@ impl Cards {
         }
         number(&mut out);
         out
+    }
+}
+
+impl Cards {
+    /// How many NVIDIA cards its library sees, or why it could not be asked.
+    pub fn nvidia(&self) -> Result<u32, String> {
+        let nvml = self.nvml.as_ref().map_err(Clone::clone)?;
+        nvml.device_count().map_err(|e| e.to_string())
+    }
+
+    pub fn amd(&self) -> usize {
+        self.amd.len()
     }
 }
 

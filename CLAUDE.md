@@ -16,6 +16,8 @@ hostnames.
 - `src/draw.rs` — meters and charts, in characters.
 - `src/verdict.rs` — the top line.
 - `src/screen.rs` — the list.
+- `src/check.rs` — `tasks --check`: each reading, measured or not and why. It names no
+  process, so what it prints can be pasted into an issue.
 - `src/end.rs` — the question `x` asks, and the sending.
 - `shots/` — `setup` makes up a machine as two samples one second apart, which `tasks` reads
   when `TASKS_WORLD` is set. `check` compares every `*.scene` with `golden/`.
