@@ -10,6 +10,7 @@
 - **`x` ends a program.** It lists what would be ended, and opens on the choice that does nothing. Asking lets a program save first; forcing does not. The prompt a program was typed at is left alone, so ending a build does not close its terminal. Where `x` cannot end something it is not offered, and the pane says why: what belongs to root or another user, and your own systemd, which is your whole login.
 - **Every NVIDIA and AMD card has a row,** with its load, memory, temperature, power and the programs on it. NVIDIA's library is looked for when `tasks` starts, so the same build runs on a machine without one.
 - **A process that has been inside the kernel for ten seconds without using any CPU is marked `stuck`**: it is waiting on a disk or a driver that does not answer, and no signal reaches it until it comes out. `x` says so before you press anything.
+- **Heat and speed are said beside the verdict, not as its cause:** the processor within 5 °C of the limit its maker gives, or kept busy at under half its top speed. Many AMD processors give no limit, and those are never said to be near it. The machine's pane has the processor's temperature and speed and each NVMe drive's temperature (SATA drives with the `drivetemp` module), all from `/sys`.
 - **A dash means not measured.** It is never shown as 0.
 
 | Column | What it is |

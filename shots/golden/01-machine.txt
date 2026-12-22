@@ -12,6 +12,9 @@
                                                     │CPU         97% of 8 CPUs
                                                     │memory      13.0G of 32.0G
                                                     │swap        1.0G of 8.0G
+                                                    │temperature 88 °C of 100 °C at most
+                                                    │speed       3.8 GHz of 5.4 at most
+                                                    │nvme0       48 °C of 85 °C at most
                                                     │processes   31
                                                     │
                                                     │CPU over time
@@ -20,9 +23,6 @@
                                                     │                            ████████████████████████████████
                                                     │▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅████████████████████████████████
                                                     │last 2 min                                          peak 99%
-                                                    │
-                                                    │
-                                                    │
                                                     │
                                                     │
                                                     │

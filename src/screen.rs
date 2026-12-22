@@ -207,6 +207,18 @@ impl Tasks {
     /// cause: whose memory ran out is not known.
     fn headline(&self) -> String {
         let mut line = self.verdict.line();
+        // A state of the machine, beside the verdict: not who caused it.
+        let heat = &self.now.heat;
+        if let (true, Some(t)) = (heat.hot(), heat.cpu) {
+            line += &format!(" \u{b7} CPU at {t:.0} \u{b0}C, near its limit");
+        }
+        if let Some((now, max)) = self.held_back() {
+            line += &format!(
+                " \u{b7} CPUs held to {:.1} of {:.1} GHz",
+                now / 1000.0,
+                max / 1000.0
+            );
+        }
         let now = self.now.at;
         let recent: Vec<&Kill> = (self.kills.iter().rev())
             .take_while(|k| now.duration_since(k.at) < RECENT)
@@ -226,6 +238,15 @@ impl Tasks {
             );
         }
         line
+    }
+
+    /// The CPUs' speed and their most, where they are kept busy and run at
+    /// under half of it: too hot, on battery, or told to save power.
+    fn held_back(&self) -> Option<(f64, f64)> {
+        let (now, max) = (self.now.heat.mhz?, self.now.heat.max_mhz?);
+        // Of the whole machine, not of one CPU.
+        let busy = self.cpu()? >= 50.0;
+        (busy && now < max / 2.0).then_some((now, max))
     }
 
     /// Processes the kernel ended for memory in these control groups, since
@@ -591,6 +612,39 @@ fn bytes(n: u64) -> String {
     }
 }
 
+/// How hot it is and how fast it runs, where a sensor says.
+fn heat_lines(h: &crate::heat::Heat) -> Vec<String> {
+    let degrees = |t: f64, limit: Option<f64>| {
+        let of = limit.map(|l| format!(" {DIM}of {l:.0} \u{b0}C at most{OFF}"));
+        let hot = matches!(limit, Some(l) if t >= l - crate::heat::Heat::NEAR);
+        let t = format!("{t:.0} \u{b0}C");
+        format!(
+            "{}{}",
+            if hot { colour(YEL, &t) } else { t },
+            of.unwrap_or_default()
+        )
+    };
+    let mut out = Vec::new();
+    out.push(fact(
+        "temperature",
+        &h.cpu.map_or(format!("{DIM}not measured{OFF}"), |t| {
+            degrees(t, h.cpu_limit)
+        }),
+    ));
+    if let (Some(now), Some(max)) = (h.mhz, h.max_mhz) {
+        let now = format!(
+            "{:.1} GHz {DIM}of {:.1} at most{OFF}",
+            now / 1000.0,
+            max / 1000.0
+        );
+        out.push(fact("speed", &now));
+    }
+    for d in &h.disks {
+        out.push(fact(&d.name, &degrees(d.celsius, d.limit)));
+    }
+    out
+}
+
 fn ago(d: Duration) -> String {
     match d.as_secs() {
         0..60 => "just now".into(),
@@ -935,6 +989,7 @@ impl Screen for Tasks {
                     }
                 };
                 out.push(fact("swap", &swap));
+                out.extend(heat_lines(&self.now.heat));
                 out.push(fact("processes", &self.now.procs.len().to_string()));
                 out.push(String::new());
                 out.push(format!("{DIM}CPU over time{OFF}"));
@@ -1757,6 +1812,46 @@ mod tests {
                 assert!(width(&tui_core::width::unstyled(&line)) <= 60, "{line:?}");
             }
         }
+    }
+
+    /// Near its limit, or busy and slow, is said beside the verdict.
+    #[test]
+    fn heat_and_speed_are_said_beside_the_verdict() {
+        let t0 = Instant::now();
+        let mut turn = 0;
+        let read = move || {
+            turn += 1;
+            let mut s = sample(
+                t0 + Duration::from_secs(turn),
+                vec![proc(100, 1, &["term"])],
+            );
+            (s.busy, s.ticks) = (turn * 90, turn * 100);
+            s.heat = crate::heat::Heat {
+                cpu: Some(97.0),
+                cpu_limit: Some(100.0),
+                mhz: Some(1200.0),
+                max_mhz: Some(4800.0),
+                disks: vec![crate::heat::Drive {
+                    name: "nvme0".into(),
+                    celsius: 48.0,
+                    limit: None,
+                }],
+            };
+            s
+        };
+        let mut s = Tasks::reading(Box::new(read), 100, Names::default());
+        assert!(s.headline().ends_with("CPU at 97 \u{b0}C, near its limit"));
+        s.refresh();
+        assert!(s
+            .headline()
+            .ends_with("near its limit \u{b7} CPUs held to 1.2 of 4.8 GHz"));
+        s.rows();
+        let pane = tui_core::width::unstyled(&s.pane(1, 100, 40).lines.join("\n")).into_owned();
+        assert!(
+            pane.contains("temperature 97 \u{b0}C of 100 \u{b0}C at most"),
+            "{pane}"
+        );
+        assert!(pane.contains("nvme0       48 \u{b0}C"), "{pane}");
     }
 
     /// Swap is said where there is some, and only there.

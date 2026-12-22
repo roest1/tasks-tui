@@ -167,6 +167,45 @@ pub fn lines(s: &Sample, cards: &Cards) -> Vec<Line> {
         ));
     }
 
+    let h = &s.heat;
+    out.push(match (h.cpu, h.cpu_limit) {
+        (Some(_), Some(_)) => line(
+            "CPU temperature",
+            Said::Measured,
+            "with its limit, /sys/class/hwmon",
+        ),
+        (Some(_), None) => line(
+            "CPU temperature",
+            Said::Measured,
+            "no limit given, so it is never said to be near it",
+        ),
+        (None, _) => line(
+            "CPU temperature",
+            Said::None,
+            "no sensor for the processor in /sys/class/hwmon: a virtual machine, or no driver",
+        ),
+    });
+    out.push(match h.mhz {
+        Some(_) => line(
+            "CPU speed",
+            Said::Measured,
+            "/sys/devices/system/cpu/*/cpufreq",
+        ),
+        None => line(
+            "CPU speed",
+            Said::None,
+            "no cpufreq: a virtual machine, or no driver",
+        ),
+    });
+    out.push(match h.disks.len() {
+        0 => line(
+            "disk temperature",
+            Said::None,
+            "no drive says: NVMe drives do, SATA ones with the drivetemp module",
+        ),
+        n => line("disk temperature", Said::Measured, format!("{n} drives")),
+    });
+
     out.push(match &cards.nvidia {
         Ok(0) => line("NVIDIA cards", Said::None, "its library sees none"),
         Ok(n) => line("NVIDIA cards", Said::Measured, format!("{n}")),

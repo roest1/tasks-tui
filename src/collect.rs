@@ -96,6 +96,7 @@ pub struct Sample {
     /// Processes the kernel has ended for want of memory since it started.
     pub killed: Option<u64>,
     pub procs: Vec<Proc>,
+    pub heat: crate::heat::Heat,
     /// Filled in by whoever reads the cards: see `gpu::Cards`.
     pub gpus: Vec<crate::gpu::Gpu>,
     pub units: HashMap<String, Unit>,
@@ -190,6 +191,7 @@ impl Machine {
             pressure: pressure(&self.proc.join("pressure"), ""),
             killed: count(&text(&self.proc.join("vmstat")), "oom_kill"),
             procs,
+            heat: crate::heat::read(&self.sys),
             gpus: Vec::new(),
             units,
         }

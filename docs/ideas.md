@@ -8,11 +8,6 @@ this repo.
 
 3. **Rewind while open.** Keep the last N samples in memory and step back through them. No
    file, no service. It answers "it was slow two minutes ago and now it is not".
-4. **Too hot, or held back.** CPU temperature from `/sys/class/hwmon` (`coretemp`, `k10temp`)
-   and `/sys/class/thermal`; its speed against its top speed from
-   `/sys/devices/system/cpu/cpu*/cpufreq` (`scaling_cur_freq` against `cpuinfo_max_freq`). A
-   state beside the verdict, not a culprit. `scaling_cur_freq` is what the kernel last asked
-   for; the real speed (APERF/MPERF) needs the MSRs, which need root, so it is left out.
 5. **Battery draw.** `/sys/class/power_supply/BAT*/power_now`, or `current_now` times
    `voltage_now`. The whole machine, on battery only; a dash on mains.
 6. **Gentler than ending.** Pause (`SIGSTOP`/`SIGCONT`) and lower priority (renice up, which
@@ -78,8 +73,7 @@ own processes without root. That page is in its paid tier.
   identifiers" from what they post, the same worry as this repo's.
 - **Units in the names.** Its readings are named like `memory.swap.used_bytes`,
   `cpu.package.power_w`, `battery.time_remaining_s`. Use that if recording ever needs a format.
-- **Disk temperature.** NVMe drives show up in `/sys/class/hwmon` (name `nvme`) without root.
-  How worn a drive is (SMART) needs root, so leave it out.
+- **Disk temperature.** Built, with the processor's, in `heat.rs`.
 
 **Not taking:**
 
