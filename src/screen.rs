@@ -679,7 +679,7 @@ fn use_lines(used: &Use, known: bool, group: bool) -> Vec<String> {
     ];
     // Said where there is some: most of the time there is none.
     if let Some(n) = used.swap.filter(|&n| n > 0) {
-        let n = format!("{} {DIM}moved to disk to make room{OFF}", bytes(n));
+        let n = format!("{} {DIM}moved to swap to make room{OFF}", bytes(n));
         out.insert(3, fact("swapped out", &n));
     }
     if used.stuck > 0 {
@@ -1770,7 +1770,7 @@ mod tests {
             |u: &Use| tui_core::width::unstyled(&use_lines(u, true, false).join("\n")).into_owned();
         assert!(!said(&used).contains("swapped"));
         used.swap = Some(700 << 20);
-        assert!(said(&used).contains("swapped out 700M moved to disk to make room"));
+        assert!(said(&used).contains("swapped out 700M moved to swap to make room"));
     }
 
     #[test]

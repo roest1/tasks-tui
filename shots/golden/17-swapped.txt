@@ -4,7 +4,7 @@
                                                     │CPU         31% of one CPU
                                                     │waiting     26% ready to run, no CPU free
                                                     │memory      610M of its own
-                                                    │swapped out 700M moved to disk to make room
+                                                    │swapped out 700M moved to swap to make room
                                                     │disk        none
                                                     │
                                                     │pid         3001

@@ -3,5 +3,5 @@ size 130 34
 run tasks-world
 wait lighthouse
 keys /renderer<cr>
-wait moved to disk
+wait moved to swap
 shot 17-swapped

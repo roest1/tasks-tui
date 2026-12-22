@@ -17,7 +17,7 @@
 | cpu | 100% is one CPU kept busy, as `top` counts it |
 | wait | time its threads were ready to run and no CPU was free |
 | memory | its own, without what it shares with others |
-| swapped out | in the pane, where there is any: what the kernel moved to disk to make room |
+| swapped out | in the pane, where there is any: what the kernel moved to swap to make room; swap can be a disk, or memory it is compressed in (zram) |
 | disk/s | read from and written to disks, a second; the first to give way when a name needs the room |
 | gpu | 100% is one card kept busy; only on a machine with a card, where `wait` gives way when a name needs the room |
 
