@@ -110,6 +110,11 @@ impl Tasks {
             let mut s = moments[turn].sample();
             s.gpus = gpus.clone();
             s.at = start + Duration::from_secs(turn as u64);
+            // What is inside the kernel here has been for a while: there are no
+            // ten seconds of samples to show it.
+            for p in s.procs.iter_mut().filter(|p| turn == 0 && p.state == 'D') {
+                p.still = Some(Duration::from_secs(60));
+            }
             turn = last.min(turn + 1);
             s
         };
@@ -135,7 +140,8 @@ impl Tasks {
     }
 
     pub fn reading(mut read: Box<dyn FnMut() -> Sample>, hz: u64, names: Names) -> Self {
-        let now = read();
+        let mut now = read();
+        now.follow(None);
         let mut s = Self {
             read,
             hz,
@@ -164,7 +170,8 @@ impl Tasks {
     }
 
     fn refresh(&mut self) {
-        let next = (self.read)();
+        let mut next = (self.read)();
+        next.follow(Some(&self.now));
         self.old = Some(std::mem::replace(&mut self.now, next));
         self.due = Instant::now() + EVERY;
         if let Some(cpu) = self.cpu() {
@@ -392,6 +399,18 @@ impl Tasks {
             );
         } else if is_pile(app) {
             notes.push("This is a service: systemd may start it again.".into());
+        }
+        match procs.iter().filter(|p| p.stuck()).count() {
+            0 => {}
+            n if n == procs.len() => notes.push(
+                "It is inside the kernel, waiting on a disk or a driver, and acts on no \
+                 signal until it comes out. Forcing it does not hurry that."
+                    .into(),
+            ),
+            n => notes.push(format!(
+                "{n} of these are inside the kernel, waiting on a disk or a driver, and \
+                 end only when they come out."
+            )),
         }
         let hidden = self.hidden();
         match procs.iter().filter(|p| hidden.contains(&p.id)).count() {
@@ -658,6 +677,16 @@ fn use_lines(used: &Use, known: bool, group: bool) -> Vec<String> {
         ),
         fact("disk", &disk),
     ];
+    if used.stuck > 0 {
+        let n = match used.stuck {
+            1 => "1 process is".into(),
+            n => format!("{n} processes are"),
+        };
+        out.push(fact(
+            "stuck",
+            &format!("{n} {DIM}inside the kernel, waiting on a disk or a driver{OFF}"),
+        ));
+    }
     // Said where there is something to say: most programs never touch a card.
     if used.gpu_memory.is_some_and(|n| n > 0) || used.gpu.is_some_and(|n| n > 0.0) {
         let memory = used.gpu_memory.map_or("\u{2013}".into(), bytes);
@@ -756,6 +785,9 @@ impl Screen for Tasks {
             let key = Key::App(app.name.clone());
             let open = self.is_open(&key);
             let mut row = Row::leaf(app.name.clone());
+            if app.used.stuck > 0 {
+                row = row.detail("stuck");
+            }
             (row.group, row.expanded) = (true, open);
             put(key, columns(row, &app.used, known, cards));
             if !open {
@@ -785,6 +817,11 @@ impl Screen for Tasks {
                         } else {
                             String::new()
                         },
+                        if p.used.stuck > 0 {
+                            "stuck".into()
+                        } else {
+                            String::new()
+                        },
                     ];
                     let notes: Vec<String> = notes.into_iter().filter(|n| !n.is_empty()).collect();
                     if !notes.is_empty() {
@@ -798,7 +835,13 @@ impl Screen for Tasks {
                 for q in &p.processes {
                     let mut row = Row::leaf(crate::apps::name(&q.proc).0);
                     row.depth = if lone { 1 } else { 2 } + q.depth.min(6);
-                    row = findable(row.detail(q.proc.id.0.to_string()), &q.proc);
+                    let stuck = if q.used.stuck > 0 {
+                        " \u{b7} stuck"
+                    } else {
+                        ""
+                    };
+                    let detail = format!("{}{stuck}", q.proc.id.0);
+                    row = findable(row.detail(detail), &q.proc);
                     put(Key::Process(q.proc.id), columns(row, &q.used, known, cards));
                 }
             }
@@ -1452,6 +1495,40 @@ mod tests {
         s.refresh();
         assert!(!s.headline().contains("killed"));
         assert!(pane(&mut s).contains("11 min ago"));
+    }
+
+    /// A process that stayed inside the kernel is said to be stuck, and `x`
+    /// says that a signal waits for it to come out.
+    #[test]
+    fn a_stuck_process_is_said_to_be() {
+        let t0 = Instant::now();
+        let mut turn = 0;
+        let read = move || {
+            turn += 1;
+            let mut copy = on(proc(110, 100, &["rsync"]), "pts/0", "/src");
+            copy.state = 'D';
+            let procs = vec![proc(100, 1, &["term"]), copy];
+            sample(t0 + Duration::from_secs(turn * 6), procs)
+        };
+        let mut s = Tasks::reading(Box::new(read), 100, Names::default());
+        s.refresh();
+        let sel = at(&mut s, "Term");
+        assert_eq!(s.rows()[sel].detail, None, "six seconds can be a slow disk");
+        s.refresh();
+        let rows = s.rows();
+        let term = rows.iter().find(|r| r.label.starts_with("Term")).unwrap();
+        assert_eq!(term.detail.as_deref(), Some("stuck"));
+        press(&mut s, Action::Open, "Term");
+        let sel = at(&mut s, "rsync");
+        assert_eq!(s.rows()[sel].detail.as_deref(), Some("stuck"));
+        let pane = s.pane(sel, 100, 40).lines.join("\n");
+        assert!(pane.contains("1 process is"), "{pane}");
+        let mut end = s.end(&Key::Program((110, 110))).unwrap();
+        let said = end.pane(0, 100, 40).lines.join("\n");
+        assert!(
+            said.contains("acts on no signal until it comes out"),
+            "{said}"
+        );
     }
 
     #[test]

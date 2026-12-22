@@ -7,7 +7,7 @@
  [ ▸ WezTerm ]              699%  672%   4.5G  106% │disk        27M/s
    ▸ Browser                 62%   52%   1.2G    1% │GPU         106% of one card, holding 47.4G
    ▸ desktop services        10%    8%   338M    2% │programs    8
-   ▸ system services          3%    2%   225M     0 │processes   19
+   ▸ system services          3%    2%   231M     0 │processes   19
    ▸ kernel                   1%     –      –     – │
                                                     │waiting for                                 10 s   1 min   5 min
                                                     │CPU         ▉▉▉▉▉▉│▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉   33%     16%      6%

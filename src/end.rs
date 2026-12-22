@@ -30,6 +30,11 @@ struct Target {
     id: Id,
     name: String,
     state: State,
+    /// Inside the kernel (`D`) when last looked at: a signal waits for it to
+    /// come out, which most do at once.
+    inside: bool,
+    /// It was standing still in there when the question was asked.
+    stuck: bool,
     /// `None` for one that had already gone, and on a made-up machine.
     fd: Option<OwnedFd>,
 }
@@ -40,6 +45,8 @@ impl Target {
             id: p.id,
             name: crate::apps::name(p).0,
             state: State::Gone,
+            inside: p.state == 'D',
+            stuck: p.stuck(),
             fd: pidfd(p.id.0).ok(),
         };
         // Looked at after the handle was taken: whatever has the number now is
@@ -67,8 +74,16 @@ impl Target {
             } else {
                 State::Running
             },
+            inside: p.state == 'D',
+            stuck: p.stuck(),
             fd: None,
         }
+    }
+
+    /// Kept inside the kernel: since before it was asked, or for as long as a
+    /// program may take over closing (`late`).
+    fn held(&self, late: bool) -> bool {
+        self.inside && (self.stuck || late)
     }
 
     /// A pidfd can be read from once its process has ended.
@@ -81,7 +96,10 @@ impl Target {
             };
             if unsafe { libc::poll(&mut poll, 1, 0) } > 0 {
                 self.state = State::Gone;
+                return;
             }
+            let stat = Stat::from_file(format!("/proc/{}/stat", self.id.0));
+            self.inside = stat.is_ok_and(|s| s.state == 'D');
         }
     }
 }
@@ -207,7 +225,16 @@ impl Screen for End {
         if self.sent.is_none() {
             out.extend(self.notes.iter().map(|n| colour(YEL, n)));
         }
-        if self.late && running > 0 {
+        let stuck = self
+            .targets
+            .iter()
+            .any(|t| t.held(self.late) && t.state == State::Running);
+        if self.sent.is_some() && stuck {
+            out.push(colour(
+                YEL,
+                "Inside the kernel: it ends when it comes out, which may be never.",
+            ));
+        } else if self.late && running > 0 && self.sent.is_some_and(|(_, asked)| asked) {
             out.push(colour(
                 YEL,
                 "It was asked and has not closed. It may be waiting for an answer.",
@@ -218,6 +245,7 @@ impl Screen for End {
         }
         for t in &self.targets {
             let state = match t.state {
+                State::Running if t.held(self.late) => "in the kernel",
                 State::Running => "",
                 State::NotOurs => "not yours",
                 State::Gone => "gone",
@@ -246,13 +274,13 @@ impl Screen for End {
     }
 
     fn tick(&mut self) -> Tick {
-        let Some((at, asked)) = self.sent else {
+        let Some((at, _)) = self.sent else {
             return Tick::Idle;
         };
         let was = self.count(State::Running);
         self.targets.iter_mut().for_each(Target::look);
         let now = self.count(State::Running);
-        let late = asked && now > 0 && at.elapsed() > PATIENCE;
+        let late = now > 0 && at.elapsed() > PATIENCE;
         if now != was || late != self.late {
             self.late = late;
             // With the last one gone the rows are other rows.
@@ -354,6 +382,19 @@ mod tests {
         assert!(child.try_wait().unwrap().is_none());
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn one_inside_the_kernel_is_said_to_be() {
+        let mut p = crate::apps::tests::proc(10, 1, &["rsync"]);
+        p.state = 'D';
+        // A moment in there is every disk read, and not worth a word.
+        let mut end = End::new("rsync".into(), &[&p], Vec::new(), false);
+        assert!(!pane(&mut end).contains("in the kernel"));
+        p.still = Some(Duration::from_secs(60));
+        let mut end = End::new("rsync".into(), &[&p], Vec::new(), false);
+        let text = pane(&mut end);
+        assert!(tui_core::width::unstyled(&text).contains("rsync 10  in the kernel"));
     }
 
     #[test]

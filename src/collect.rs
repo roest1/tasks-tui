@@ -12,7 +12,7 @@ use procfs_core::FromRead;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Waiting, as the kernel measures it: the percent of the last 10, 60 and 300
 /// seconds in which at least one task could not go on for want of something.
@@ -38,6 +38,12 @@ pub type Id = (i32, u64);
 pub struct Proc {
     pub id: Id,
     pub ppid: i32,
+    /// `R`, `S`, `D` and so on, as `ps` shows it. `D` is inside the kernel,
+    /// waiting on a disk or a driver, and deaf to signals until it comes out.
+    pub state: char,
+    /// How long it has been in `D` without using any CPU, as far as samples
+    /// show. `None` when it is not. See `Sample::follow`.
+    pub still: Option<Duration>,
     /// The kernel's name for it: at most 15 bytes, and what it calls itself.
     pub comm: String,
     pub args: Vec<String>,
@@ -88,6 +94,37 @@ pub struct Sample {
     /// Filled in by whoever reads the cards: see `gpu::Cards`.
     pub gpus: Vec<crate::gpu::Gpu>,
     pub units: HashMap<String, Unit>,
+}
+
+/// How long inside the kernel without a tick of CPU is stuck. A disk at work
+/// keeps the process it works for in `D` at most samples (84% of them, for a
+/// `dd` that was reading an NVMe drive at full speed on 2026-12-21), so being
+/// there twice running says nothing. That process also uses CPU, and this is
+/// long enough for even a slow drive to have answered.
+const STUCK: Duration = Duration::from_secs(10);
+
+impl Proc {
+    /// Inside the kernel for so long, doing nothing, that it may never come out.
+    pub fn stuck(&self) -> bool {
+        self.still.is_some_and(|t| t >= STUCK)
+    }
+}
+
+impl Sample {
+    /// Works out what takes the sample before this one to know: `Proc::still`.
+    pub fn follow(&mut self, last: Option<&Sample>) {
+        let before: HashMap<Id, &Proc> = last
+            .map(|s| s.procs.iter().map(|p| (p.id, p)).collect())
+            .unwrap_or_default();
+        for p in self.procs.iter_mut().filter(|p| p.state == 'D') {
+            let was = before.get(&p.id).filter(|w| w.ticks == p.ticks);
+            let was = last.zip(was.and_then(|w| w.still));
+            p.still = match was {
+                Some((last, still)) => Some(still + self.at.duration_since(last.at)),
+                None => p.still.or(Some(Duration::ZERO)),
+            };
+        }
+    }
 }
 
 /// Where to read from. The real machine, or a folder made to look like one.
@@ -225,6 +262,7 @@ impl Machine {
         let mut p = Proc {
             id: (stat.pid, stat.starttime),
             ppid: stat.ppid,
+            state: stat.state,
             comm: printable(&stat.comm),
             tty: tty(stat.tty_nr),
             // kthreadd and its children: no memory, folder or command line.

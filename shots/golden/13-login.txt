@@ -10,7 +10,7 @@
      gnome-shell              9%    7%   310M    2% │processes   1
      pipewire                 1%    1%    14M     0 │
    [ systemd ]                 0     0    14M     0 │pid         1400
-   ▸ system services          3%    2%   225M     0 │folder      /
+   ▸ system services          3%    2%   231M     0 │folder      /
    ▸ kernel                   1%     –      –     – │
                                                     │started as
                                                     │/usr/lib/systemd/systemd --user

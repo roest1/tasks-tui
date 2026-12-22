@@ -21,8 +21,6 @@ this repo.
    should say a lowered process stays lowered.
 7. **Swap per process.** `VmSwap` in `/proc/<pid>/status`: who was pushed out under memory
    pressure.
-8. **Stuck in the kernel.** A process in state `D` does not die from a signal. Say so on its
-   row and in the question, instead of `x` seeming not to work.
 
 ## Recording (later, and never on by itself)
 
