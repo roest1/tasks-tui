@@ -31,4 +31,4 @@
                                                     │
                                                     │
                                                     │
- enter open · s sort: disk · / filter · < collapse · ctrl-c quit
+ enter open · s sort: disk · [ back in time · / filter · < collapse · ctrl-c quit

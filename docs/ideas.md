@@ -6,8 +6,6 @@ this repo.
 
 ## In order
 
-3. **Rewind while open.** Keep the last N samples in memory and step back through them. No
-   file, no service. It answers "it was slow two minutes ago and now it is not".
 5. **Battery draw.** `/sys/class/power_supply/BAT*/power_now`, or `current_now` times
    `voltage_now`. The whole machine, on battery only; a dash on mains.
 
@@ -21,7 +19,7 @@ this repo.
   samples.
 - A recording holds command lines, which hold client names, paths and hostnames. It should be
   readable only by its owner and never go into an issue or a test.
-- Do it after rewind (3) shows how much history people actually use.
+- Do it after rewind (`[`, three minutes in memory) shows how much history people actually use.
 
 ## Left out on purpose
 

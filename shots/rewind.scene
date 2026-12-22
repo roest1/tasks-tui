@@ -1,0 +1,8 @@
+# Back a reading with `[`: the top line says how long ago, and nothing can be
+# ended from there.
+size 130 34
+run tasks-world
+wait lighthouse
+keys jjjj[
+wait ago
+shot 19-rewound
