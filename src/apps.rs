@@ -131,10 +131,16 @@ pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> 
             units.sort();
             units.dedup();
             // A control group tells its disk use to anyone, and a process only
-            // to its owner. A service is one group.
+            // to its owner. A service is one group, unless it made more and
+            // they are counted as one: then no single one has the number.
             if let Home::Services(_) = home {
                 for p in &mut programs {
                     let unit = &p.processes[0].proc.unit;
+                    let from = counted_in(new, unit);
+                    let sharing = units.iter().filter(|u| counted_in(new, u) == from);
+                    if sharing.count() > 1 {
+                        continue;
+                    }
                     if let Some(rate) = disk_rate(old, new, unit) {
                         p.used.disk = Some(rate);
                     }
@@ -142,9 +148,7 @@ pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> 
             }
             let mut total = Use::default();
             programs.iter().for_each(|p| total.add(&p.used));
-            if let (Home::App(_), Some(rate)) = (&home, units_disk(old, new, &units)) {
-                total.disk = Some(rate);
-            }
+            total.disk = units_disk(old, new, &procs, &used);
             App {
                 name: match home {
                     // A hash says nothing. What runs in it does, and the hash
@@ -227,14 +231,39 @@ pub fn disk_rate(old: Option<&Sample>, new: &Sample, unit: &str) -> Option<f64> 
     let old = old?;
     let secs = new.at.duration_since(old.at).as_secs_f64();
     let of = |s: &Sample| s.units.get(unit).and_then(|u: &Unit| u.disk);
-    (secs > 0.0).then_some(())?;
+    // Two counts of different groups have no difference to speak of.
+    (secs > 0.0 && counted_in(old, unit) == counted_in(new, unit)).then_some(())?;
     Some(of(new)?.saturating_sub(of(old)?) as f64 / secs)
 }
 
-/// The sum over control groups, where any of them says.
-fn units_disk(old: Option<&Sample>, new: &Sample, units: &[String]) -> Option<f64> {
-    let rates = units.iter().filter_map(|u| disk_rate(old, new, u));
-    rates.fold(None, |sum, r| Some(sum.unwrap_or(0.0) + r))
+/// The group a control group's disk use is counted in: itself, or one above.
+fn counted_in<'a>(s: &'a Sample, unit: &'a str) -> &'a str {
+    let from = s.units.get(unit).and_then(|u| u.disk_from.as_deref());
+    from.unwrap_or(unit)
+}
+
+/// The sum over the control groups these are in, each counted once. A group
+/// that does not say, or was not there at the last sample, goes by what its
+/// processes say: leaving it out would put an app below a program inside it.
+fn units_disk(
+    old: Option<&Sample>,
+    new: &Sample,
+    procs: &[&Proc],
+    used: &HashMap<Id, Use>,
+) -> Option<f64> {
+    let sum = |a: Option<f64>, b: Option<f64>| match (a, b) {
+        (None, None) => None,
+        (a, b) => Some(a.unwrap_or(0.0) + b.unwrap_or(0.0)),
+    };
+    let mut groups: BTreeMap<&str, (Option<f64>, Option<f64>)> = BTreeMap::new();
+    for p in procs.iter().filter(|p| !p.kernel) {
+        let group = groups.entry(counted_in(new, &p.unit)).or_default();
+        group.0 = group.0.or_else(|| disk_rate(old, new, &p.unit));
+        group.1 = sum(group.1, used[&p.id].disk);
+    }
+    groups
+        .into_values()
+        .fold(None, |all, g| sum(all, g.0.or(g.1)))
 }
 
 fn home(unit: &str) -> Home {
@@ -1002,6 +1031,54 @@ pub(crate) mod tests {
             apps.iter().find(|x| x.name == SYSTEM).unwrap().used.disk,
             None
         );
+    }
+
+    /// An app's group that is new or does not say is not left out of its sum,
+    /// and one count shared by two groups is not added twice.
+    #[test]
+    fn an_app_is_never_short_of_a_group() {
+        let t0 = Instant::now();
+        let two = TERM.replace("-100.scope", "-101.scope");
+        assert_ne!(two, TERM);
+        let world = |at, bytes: u64| {
+            let mut a = proc(100, 1, &["term"]);
+            a.disk = Some(0);
+            let mut b = proc(200, 1, &["copy"]);
+            (b.unit, b.disk) = (two.clone(), Some(bytes));
+            let mut s = sample(at, vec![a, b]);
+            let quiet = Unit {
+                disk: Some(0),
+                ..Unit::default()
+            };
+            s.units.insert(TERM.into(), quiet);
+            s
+        };
+        let (a, b) = (world(t0, 0), world(t0 + Duration::from_secs(2), 4000));
+        let apps = group(Some(&a), &b, 100, &mut Names::default());
+        assert_eq!(apps[0].used.disk, Some(2000.0));
+
+        let service = "/system.slice/dev.service";
+        let world = |at, bytes: u64| {
+            let inside = |pid, sub: &str| {
+                let mut p = proc(pid, 1, &["dev"]);
+                (p.unit, p.disk) = (format!("{service}/{sub}"), None);
+                p
+            };
+            let mut s = sample(at, vec![inside(1, "a"), inside(2, "b")]);
+            for sub in ["a", "b"] {
+                let u = Unit {
+                    disk: Some(bytes),
+                    disk_from: Some(service.into()),
+                    ..Unit::default()
+                };
+                s.units.insert(format!("{service}/{sub}"), u);
+            }
+            s
+        };
+        let (a, b) = (world(t0, 0), world(t0 + Duration::from_secs(2), 4000));
+        let apps = group(Some(&a), &b, 100, &mut Names::default());
+        assert_eq!(apps[0].used.disk, Some(2000.0));
+        assert!(apps[0].programs.iter().all(|p| p.used.disk.is_none()));
     }
 
     #[test]

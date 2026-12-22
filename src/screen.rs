@@ -172,6 +172,12 @@ impl Tasks {
         self.order();
     }
 
+    /// Whether the kernel counts the disk use of any of these control groups.
+    fn counted<'a>(&self, units: impl IntoIterator<Item = &'a String>) -> bool {
+        let mut units = units.into_iter().filter_map(|u| self.now.units.get(u));
+        units.any(|u| u.disk.is_some())
+    }
+
     fn order(&mut self) {
         let by = self.sort;
         // Whole steps, so two rows a hair apart do not trade places every turn,
@@ -559,7 +565,10 @@ fn fact(name: &str, value: &str) -> String {
     format!("{DIM}{}{OFF}{value}", pad(name, 12))
 }
 
-fn use_lines(used: &Use, known: bool) -> Vec<String> {
+/// `group` where the disk use is a control group's: the kernel counts a write
+/// there when it reaches the drive, and for a process when the process makes it,
+/// so an app and a program in it can differ for some seconds.
+fn use_lines(used: &Use, known: bool, group: bool) -> Vec<String> {
     let rate = |n: Option<f64>, unit: &str| match n {
         None => format!("{DIM}not measured{OFF}"),
         Some(_) if !known => format!("{DIM}measuring{OFF}"),
@@ -567,6 +576,10 @@ fn use_lines(used: &Use, known: bool) -> Vec<String> {
         Some(n) if n < 1.0 => "none".into(),
         Some(n) => format!("{}/s", bytes(n as u64)),
     };
+    let mut disk = rate(used.disk, "B");
+    if group && known && used.disk.is_some_and(|n| n >= 1.0) {
+        disk += &format!(" {DIM}as it reaches the drive{OFF}");
+    }
     let mut out = vec![
         fact(
             "CPU",
@@ -583,7 +596,7 @@ fn use_lines(used: &Use, known: bool) -> Vec<String> {
             "memory",
             &format!("{} {DIM}of its own{OFF}", own(used.memory)),
         ),
-        fact("disk", &rate(used.disk, "B")),
+        fact("disk", &disk),
     ];
     // Said where there is something to say: most programs never touch a card.
     if used.gpu_memory.is_some_and(|n| n > 0) || used.gpu.is_some_and(|n| n > 0.0) {
@@ -808,7 +821,7 @@ impl Screen for Tasks {
                 };
                 out.push(format!("{BOLD}{name}{OFF}"));
                 out.push(String::new());
-                out.extend(use_lines(&app.used, known));
+                out.extend(use_lines(&app.used, known, self.counted(&app.units)));
                 let processes: usize = app.programs.iter().map(|p| p.processes.len()).sum();
                 if app.programs.len() > 1 {
                     out.push(fact("programs", &app.programs.len().to_string()));
@@ -827,8 +840,9 @@ impl Screen for Tasks {
                     return Pane::default();
                 };
                 out.push(format!("{BOLD}{}{OFF} {DIM}in {}{OFF}", p.name, app.name));
+                let group = is_pile(app) && self.counted(p.processes.first().map(|q| &q.proc.unit));
                 out.push(String::new());
-                out.extend(use_lines(&p.used, known));
+                out.extend(use_lines(&p.used, known, group));
                 out.push(fact("processes", &p.processes.len().to_string()));
                 if let Some(main) = p.processes.iter().find(|q| q.proc.id == p.main) {
                     out.push(String::new());
@@ -842,7 +856,7 @@ impl Screen for Tasks {
                 let name = crate::apps::name(&q.proc).0;
                 out.push(format!("{BOLD}{name}{OFF} {DIM}in {}{OFF}", app.name));
                 out.push(String::new());
-                out.extend(use_lines(&q.used, known));
+                out.extend(use_lines(&q.used, known, false));
                 out.push(String::new());
                 out.extend(self.about(q, cells));
             }

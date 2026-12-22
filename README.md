@@ -25,7 +25,8 @@
 ## What it cannot say
 
 - **It names who waits and who uses the most, not who caused it.** Showing the cause takes eBPF, which takes root.
-- **A process's disk use is shown only if it is yours.** Others hide theirs. An app's and a service's is everyone's: the kernel counts it for the control group.
+- **A process's disk use is shown only if it is yours.** Others hide theirs. An app's and a service's is counted by the kernel for its control group, which anyone may read, but not every service has such a count: without one, and with processes that are not yours, it is a dash.
+- **A write is counted for a process when it is made, and for an app when it reaches the drive,** often some seconds later. So an app can show less than a program in it, and then more.
 - **A process that starts and ends between two readings, two seconds apart, is missed.**
 - **No verdict where the kernel does not measure pressure.** RHEL needs `psi=1` on the kernel's command line.
 

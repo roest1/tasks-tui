@@ -268,6 +268,7 @@ mod tests {
             let unit = |pressure, disk| Unit {
                 pressure,
                 disk: Some(disk),
+                ..Unit::default()
             };
             s.units.insert(TERM.into(), unit(Pressure::default(), 0));
             s.units.insert(WEB.into(), unit(web, 10));
