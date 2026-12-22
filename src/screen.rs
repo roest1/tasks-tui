@@ -677,6 +677,11 @@ fn use_lines(used: &Use, known: bool, group: bool) -> Vec<String> {
         ),
         fact("disk", &disk),
     ];
+    // Said where there is some: most of the time there is none.
+    if let Some(n) = used.swap.filter(|&n| n > 0) {
+        let n = format!("{} {DIM}moved to swap to make room{OFF}", bytes(n));
+        out.insert(3, fact("swapped out", &n));
+    }
     if used.stuck > 0 {
         let n = match used.stuck {
             1 => "1 process is".into(),
@@ -922,6 +927,14 @@ impl Screen for Tasks {
                     "memory",
                     &format!("{} {DIM}of {}{OFF}", bytes(used), bytes(total)),
                 ));
+                let swap = match self.now.swap_total {
+                    None => format!("{DIM}none on this machine{OFF}"),
+                    Some(all) => {
+                        let used = all.saturating_sub(self.now.swap_free);
+                        format!("{} {DIM}of {}{OFF}", bytes(used), bytes(all))
+                    }
+                };
+                out.push(fact("swap", &swap));
                 out.push(fact("processes", &self.now.procs.len().to_string()));
                 out.push(String::new());
                 out.push(format!("{DIM}CPU over time{OFF}"));
@@ -1744,6 +1757,20 @@ mod tests {
                 assert!(width(&tui_core::width::unstyled(&line)) <= 60, "{line:?}");
             }
         }
+    }
+
+    /// Swap is said where there is some, and only there.
+    #[test]
+    fn what_was_moved_to_swap_is_said() {
+        let mut used = Use {
+            swap: Some(0),
+            ..Use::default()
+        };
+        let said =
+            |u: &Use| tui_core::width::unstyled(&use_lines(u, true, false).join("\n")).into_owned();
+        assert!(!said(&used).contains("swapped"));
+        used.swap = Some(700 << 20);
+        assert!(said(&used).contains("swapped out 700M moved to swap to make room"));
     }
 
     #[test]

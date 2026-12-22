@@ -60,6 +60,8 @@ pub struct Proc {
     pub waited: Option<u64>,
     /// Bytes of memory of its own, without what it shares.
     pub memory: u64,
+    /// Bytes of it the kernel moved out to swap to make room.
+    pub swap: Option<u64>,
     /// Bytes read from and written to disks. Only for our own processes.
     pub disk: Option<u64>,
 }
@@ -87,6 +89,9 @@ pub struct Sample {
     pub ticks: u64,
     pub memory_total: u64,
     pub memory_available: u64,
+    /// `None` on a machine with no swap.
+    pub swap_total: Option<u64>,
+    pub swap_free: u64,
     pub pressure: Pressure,
     /// Processes the kernel has ended for want of memory since it started.
     pub killed: Option<u64>,
@@ -180,6 +185,8 @@ impl Machine {
             ticks,
             memory_total: line_number(&meminfo, "MemTotal:") * 1024,
             memory_available: line_number(&meminfo, "MemAvailable:") * 1024,
+            swap_total: Some(line_number(&meminfo, "SwapTotal:") * 1024).filter(|&n| n > 0),
+            swap_free: line_number(&meminfo, "SwapFree:") * 1024,
             pressure: pressure(&self.proc.join("pressure"), ""),
             killed: count(&text(&self.proc.join("vmstat")), "oom_kill"),
             procs,
@@ -280,6 +287,7 @@ impl Machine {
         p.unit = cgroup(&text(&dir.join("cgroup")));
         p.memory = own_pages(&text(&dir.join("statm"))) * self.page;
         p.waited = waited(&dir.join("task"));
+        p.swap = kb(&text(&dir.join("status")), "VmSwap:");
         p.disk = fs::read_to_string(dir.join("io"))
             .ok()
             .map(|t| line_number(&t, "read_bytes:") + line_number(&t, "write_bytes:"));
@@ -366,6 +374,13 @@ fn line_number(text: &str, key: &str) -> u64 {
         .and_then(|rest| rest.split_whitespace().next())
         .and_then(|n| n.parse().ok())
         .unwrap_or(0)
+}
+
+/// A `status` line such as `VmSwap:  1024 kB`, in bytes.
+fn kb(text: &str, key: &str) -> Option<u64> {
+    let rest = text.lines().find_map(|l| l.strip_prefix(key))?;
+    let n: u64 = rest.split_whitespace().next()?.parse().ok()?;
+    Some(n * 1024)
 }
 
 /// The number after `key` and a space, on a line of its own. `None` where the
@@ -482,6 +497,13 @@ mod tests {
         fs::write(root.join("cgroup/system.slice/io.stat"), "").unwrap();
         assert_eq!(read("/system.slice/other.service"), (None, None));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn swap_is_read_in_bytes() {
+        let status = "Name:\tx\nVmRSS:\t   900 kB\nVmSwap:\t    12 kB\n";
+        assert_eq!(kb(status, "VmSwap:"), Some(12 * 1024));
+        assert_eq!(kb("Name:\tx\n", "VmSwap:"), None);
     }
 
     #[test]

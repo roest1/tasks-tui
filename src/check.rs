@@ -103,6 +103,15 @@ pub fn lines(s: &Sample, cards: &Cards) -> Vec<Line> {
         format!("{n} processes, from schedstat"),
     ));
     let (said, n) = share(
+        procs.iter().filter(|p| p.swap.is_some()).count(),
+        procs.len(),
+    );
+    out.push(line(
+        "swap by process",
+        said,
+        format!("{n} processes, from status"),
+    ));
+    let (said, n) = share(
         procs.iter().filter(|p| p.disk.is_some()).count(),
         procs.len(),
     );
@@ -241,7 +250,9 @@ mod tests {
         for u in s.units.values_mut() {
             (u.pressure, u.killed) = (s.pressure, Some(0));
         }
-        s.procs.iter_mut().for_each(|p| p.waited = Some(0));
+        s.procs
+            .iter_mut()
+            .for_each(|p| (p.waited, p.swap) = (Some(0), Some(0)));
         assert!(report(&super::lines(&s, &cards)).1);
     }
 

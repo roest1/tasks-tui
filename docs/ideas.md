@@ -19,8 +19,6 @@ this repo.
    needs no root) from the same question `x` asks, through the same checked pidfd. "Let the
    build run, but not against my editor." Raising priority back needs root, so the question
    should say a lowered process stays lowered.
-7. **Swap per process.** `VmSwap` in `/proc/<pid>/status`: who was pushed out under memory
-   pressure.
 
 ## Recording (later, and never on by itself)
 

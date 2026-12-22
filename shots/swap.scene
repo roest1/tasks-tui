@@ -1,0 +1,7 @@
+# What the kernel moved out to swap is said where there is some.
+size 130 34
+run tasks-world
+wait lighthouse
+keys /renderer<cr>
+wait moved to swap
+shot 17-swapped
