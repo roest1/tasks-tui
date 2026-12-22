@@ -177,7 +177,7 @@ pub fn lines(s: &Sample, cards: &Cards) -> Vec<Line> {
         (Some(_), None) => line(
             "CPU temperature",
             Said::Measured,
-            "its maker gives no limit",
+            "no limit given, so it is never said to be near it",
         ),
         (None, _) => line(
             "CPU temperature",

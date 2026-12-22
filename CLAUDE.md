@@ -61,7 +61,8 @@ hostnames.
   said it could log you out, as `gnome-shell` did, and a warning that is mostly wrong is not
   read. Only GNOME's shell and the session bus are known to take the desktop with them.
 - **Hot is the maker's own limit less 5 °C** (`Heat::NEAR`), and held back is busy at under half
-  the top speed. Neither is said where the limit or the speed is not known.
+  the top speed. Neither is said where the limit or the speed is not known:
+  `k10temp` gives no limit for many AMD processors, and a number of our own would be a guess.
 - **NVML is loaded, never linked.** One build has to run on a machine with no NVIDIA card.
 - **An idle NVIDIA card has no samples for its processes.** Their load is 0 when the card's is
   0, and not measured otherwise.
