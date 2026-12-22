@@ -62,6 +62,9 @@ for turn in 0 1; do
 	waits "$g$sound" .pressure 1 0 0
 	waits "$g/system.slice/postgresql.service" .pressure 2 0 2
 	waits "$g/system.slice/sshd.service" .pressure 0 0 0
+	# Its process is somebody else's and hides its disk use. Its group does not.
+	printf '259:0 rbytes=%s wbytes=%s\n' $((turn * 3145728)) $((turn * 1048576)) \
+		>"$g/system.slice/postgresql.service/io.stat"
 done
 
 proc 1 0 - /init.scope / 0 0 12 - systemd /usr/lib/systemd/systemd

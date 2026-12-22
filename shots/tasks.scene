@@ -15,10 +15,12 @@ shot 04-process
 keys gg
 keys s
 shot 05-by-wait
+keys s
+keys s
+shot 16-by-disk
 
 # The question, and the answer. Nothing real is ended: see `Tasks::real`.
 keys ggs
-keys s
 keys s
 keys jjjj
 keys x

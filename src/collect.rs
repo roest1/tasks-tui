@@ -9,7 +9,7 @@
 
 use procfs_core::process::{Schedstat, Stat};
 use procfs_core::FromRead;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -63,6 +63,9 @@ pub struct Unit {
     pub pressure: Pressure,
     /// Bytes read from and written to disks by everything in it.
     pub disk: Option<u64>,
+    /// The group above that `disk` was counted for, everything else in it
+    /// included. `None` where it is this group's own.
+    pub disk_from: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +90,8 @@ pub struct Sample {
 pub struct Machine {
     proc: PathBuf,
     cgroup: PathBuf,
+    /// Beside `proc`: `/sys` for `/proc`.
+    sys: PathBuf,
     page: u64,
     /// Clock ticks in a second.
     pub hz: u64,
@@ -105,6 +110,7 @@ impl Machine {
         Self {
             proc: proc.into(),
             cgroup: cgroup.into(),
+            sys: proc.parent().unwrap_or(Path::new("/")).join("sys"),
             page: conf(libc::_SC_PAGESIZE, 4096),
             hz: conf(libc::_SC_CLK_TCK, 100),
         }
@@ -117,9 +123,10 @@ impl Machine {
         let meminfo = text(&self.proc.join("meminfo"));
         let procs = self.procs();
         let mut units = HashMap::new();
+        let twice = self.not_drives();
         for p in procs.iter().filter(|p| !p.kernel) {
             if !units.contains_key(&p.unit) {
-                units.insert(p.unit.clone(), self.unit(&p.unit));
+                units.insert(p.unit.clone(), self.unit(&p.unit, &twice));
             }
         }
         let cpu = |l: &&str| l.starts_with("cpu") && !l.starts_with("cpu ");
@@ -138,13 +145,59 @@ impl Machine {
         }
     }
 
-    fn unit(&self, path: &str) -> Unit {
+    /// Block devices, as `MAJOR:MINOR`, whose traffic is no drive's or is
+    /// counted again on the drive below: memory compressed in place of a swap
+    /// disk (zram), a file mounted as a disk (loop), and whatever is stacked on
+    /// other devices (encryption, LVM, RAID).
+    fn not_drives(&self) -> HashSet<String> {
+        let Ok(dir) = fs::read_dir(self.sys.join("dev/block")) else {
+            return HashSet::new();
+        };
+        let above_another = |e: &fs::DirEntry| {
+            let name = fs::read_link(e.path()).ok();
+            let name = name.as_deref().and_then(Path::file_name);
+            let name = name.unwrap_or_default().to_string_lossy();
+            let below = fs::read_dir(e.path().join("slaves"));
+            name.starts_with("zram")
+                || name.starts_with("loop")
+                || below.is_ok_and(|mut d| d.next().is_some())
+        };
+        dir.flatten()
+            .filter(above_another)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// The disk count of a group, or of the nearest one above it in the same
+    /// scope or service, and which that was. The kernel counts for a group only
+    /// where the one above it has the io controller on, and a service that
+    /// makes groups of its own often leaves it off in them.
+    fn disk(&self, path: &str, twice: &HashSet<String>) -> (Option<u64>, Option<String>) {
+        let mut at = path;
+        loop {
+            let dir = self.cgroup.join(at.trim_start_matches('/'));
+            if let Ok(t) = fs::read_to_string(dir.join("io.stat")) {
+                return (
+                    Some(io_stat(&t, twice)),
+                    (at != path).then(|| at.to_string()),
+                );
+            }
+            let (up, name) = at.rsplit_once('/').unwrap_or_default();
+            let whole = [".scope", ".service", ".slice"];
+            if up.is_empty() || whole.iter().any(|w| name.ends_with(w)) {
+                return (None, None);
+            }
+            at = up;
+        }
+    }
+
+    fn unit(&self, path: &str, twice: &HashSet<String>) -> Unit {
         let dir = self.cgroup.join(path.trim_start_matches('/'));
+        let (disk, disk_from) = self.disk(path, twice);
         Unit {
             pressure: pressure(&dir, ".pressure"),
-            disk: fs::read_to_string(dir.join("io.stat"))
-                .ok()
-                .map(|t| io_stat(&t)),
+            disk,
+            disk_from,
         }
     }
 
@@ -289,8 +342,11 @@ fn cgroup(text: &str) -> String {
         .into()
 }
 
-fn io_stat(text: &str) -> u64 {
-    text.split_whitespace()
+/// Bytes both ways, over every device but those in `twice`.
+fn io_stat(text: &str, twice: &HashSet<String>) -> u64 {
+    text.lines()
+        .filter(|l| !l.split(' ').next().is_some_and(|d| twice.contains(d)))
+        .flat_map(str::split_whitespace)
         .filter_map(|w| {
             w.strip_prefix("rbytes=")
                 .or_else(|| w.strip_prefix("wbytes="))
@@ -335,7 +391,44 @@ mod tests {
     #[test]
     fn disk_use_is_every_device_both_ways() {
         let t = "259:0 rbytes=10 wbytes=5 rios=1 wios=1 dbytes=9 dios=0\n8:0 rbytes=1 wbytes=0\n";
-        assert_eq!(io_stat(t), 16);
+        assert_eq!(io_stat(t, &HashSet::new()), 16);
+        assert_eq!(io_stat(t, &HashSet::from(["8:0".into()])), 15);
+    }
+
+    /// Swap kept in memory is no disk, and a disk on a disk is one disk.
+    #[test]
+    fn what_is_no_drive_or_is_on_one_is_not_counted() {
+        let root = std::env::temp_dir().join(format!("tasks-disks-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let block = root.join("sys/dev/block");
+        fs::create_dir_all(&block).unwrap();
+        for (at, name, below) in [
+            ("259:0", "nvme0n1", None),
+            ("251:0", "zram0", None),
+            ("7:0", "loop0", None),
+            ("253:0", "dm-0", Some("nvme0n1p3")),
+        ] {
+            let device = root.join("sys/devices").join(name);
+            fs::create_dir_all(device.join("slaves").join(below.unwrap_or_default())).unwrap();
+            std::os::unix::fs::symlink(format!("../../devices/{name}"), block.join(at)).unwrap();
+        }
+        let m = Machine::at(&root.join("proc"), &root.join("cgroup"));
+        let mut got: Vec<String> = m.not_drives().into_iter().collect();
+        got.sort();
+        assert_eq!(got, ["251:0", "253:0", "7:0"]);
+
+        // A group of a service's own has no count, and the service has.
+        let service = root.join("cgroup/system.slice/dev.service");
+        fs::create_dir_all(service.join("inner")).unwrap();
+        fs::write(service.join("io.stat"), "259:0 rbytes=7 wbytes=1\n").unwrap();
+        let read = |at: &str| m.disk(at, &HashSet::new());
+        let up = "/system.slice/dev.service";
+        assert_eq!(read(&format!("{up}/inner")), (Some(8), Some(up.into())));
+        assert_eq!(read(up), (Some(8), None));
+        // Never the slice: that is everybody's.
+        fs::write(root.join("cgroup/system.slice/io.stat"), "").unwrap();
+        assert_eq!(read("/system.slice/other.service"), (None, None));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -351,7 +444,7 @@ mod tests {
         assert_eq!(s.pressure, Pressure::default());
         assert_eq!(s.pressure.cpu, None);
         assert!(s.procs.is_empty());
-        assert_eq!(nowhere.unit("/x.scope").disk, None);
+        assert_eq!(nowhere.unit("/x.scope", &HashSet::new()).disk, None);
     }
 
     /// This process, on whatever machine the tests run on.

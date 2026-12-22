@@ -15,6 +15,7 @@
 | cpu | 100% is one CPU kept busy, as `top` counts it |
 | wait | time its threads were ready to run and no CPU was free |
 | memory | its own, without what it shares with others |
+| disk/s | read from and written to disks, a second; the first to give way when a name needs the room |
 | gpu | 100% is one card kept busy; only on a machine with a card, where `wait` gives way when a name needs the room |
 
 ![A card: its load over the last minutes and the programs on it](docs/media/card.png)
@@ -24,7 +25,8 @@
 ## What it cannot say
 
 - **It names who waits and who uses the most, not who caused it.** Showing the cause takes eBPF, which takes root.
-- **Disk use is only shown for your own processes.** Others hide theirs.
+- **A process's disk use is shown only if it is yours.** Others hide theirs. An app's and a service's is counted by the kernel for its control group, which anyone may read, but not every service has such a count: without one, and with processes that are not yours, it is a dash.
+- **A write is counted for a process when it is made, and for an app when it reaches the drive,** often some seconds later. So an app can show less than a program in it, and then more.
 - **A process that starts and ends between two readings, two seconds apart, is missed.**
 - **No verdict where the kernel does not measure pressure.** RHEL needs `psi=1` on the kernel's command line.
 
