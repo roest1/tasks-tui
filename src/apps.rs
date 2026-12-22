@@ -25,6 +25,8 @@ pub struct Use {
     pub gpu_memory: Option<u64>,
     /// Processes that stay inside the kernel (`Proc::stuck`).
     pub stuck: u32,
+    /// Processes stopped (`T`), by a pause or anything else.
+    pub paused: u32,
 }
 
 impl Use {
@@ -47,6 +49,7 @@ impl Use {
             (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
         };
         self.stuck += other.stuck;
+        self.paused += other.paused;
     }
 }
 
@@ -211,6 +214,7 @@ fn usage(old: Option<&Sample>, new: &Sample, hz: u64) -> HashMap<Id, Use> {
                 gpu,
                 gpu_memory,
                 stuck: p.stuck() as u32,
+                paused: (p.state == 'T') as u32,
             };
             (p.id, used)
         })

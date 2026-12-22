@@ -1,0 +1,13 @@
+# Instead of ending it: pause it, or lower its priority. Nothing real is sent:
+# see `Tasks::real`.
+size 130 34
+run tasks-world
+wait lighthouse
+keys jjj<cr>
+keys j<cr>
+keys jjjjj
+keys x
+wait End
+keys jjj<cr>
+wait Paused
+shot 18-paused

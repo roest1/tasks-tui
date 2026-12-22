@@ -1,34 +1,34 @@
 End WezTerm?
- [ leave it running ]                         │This ends 19 processes.
-   ask it to close     it can save first      │
-   force it to stop     unsaved work is lost  │16 of these are hidden by your search, and end too.
-                                              │
-                                              │bash 2040
-                                              │claude 2041
-                                              │bash -c 2042
-                                              │cargo 2043
-                                              │rustc 2044
-                                              │rustc 2045
-                                              │rustc 2046
-                                              │bash 2030
-                                              │train.py 2031
-                                              │train.py 2032
-                                              │wezterm-gui 2000
-                                              │bash 2050
-                                              │claude 2051
-                                              │bash 2010
-                                              │github 2011
-                                              │bash 2020
-                                              │theme 2021
-                                              │bash 2060
-                                              │wl-copy 2070
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
-                                              │
+ [ leave it running ]                          │This ends 19 processes.
+   ask it to close     it can save first       │
+   force it to stop     unsaved work is lost   │16 of these are hidden by your search, and end too.
+   pause it     it waits, holding its memory   │
+   lower its priority     other apps go first  │bash 2040
+                                               │claude 2041
+                                               │bash -c 2042
+                                               │cargo 2043
+                                               │rustc 2044
+                                               │rustc 2045
+                                               │rustc 2046
+                                               │bash 2030
+                                               │train.py 2031
+                                               │train.py 2032
+                                               │wezterm-gui 2000
+                                               │bash 2050
+                                               │claude 2051
+                                               │bash 2010
+                                               │github 2011
+                                               │bash 2020
+                                               │theme 2021
+                                               │bash 2060
+                                               │wl-copy 2070
+                                               │
+                                               │
+                                               │
+                                               │
+                                               │
+                                               │
+                                               │
+                                               │
+                                               │
  enter does what the row says · / filter · < collapse · - back · ctrl-c quit

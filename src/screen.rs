@@ -16,6 +16,8 @@ use tui_core::{Action, Flow, Pane, Row, Screen, Tick};
 
 /// Often enough to watch, seldom enough to read a number before it changes.
 const EVERY: Duration = Duration::from_secs(2);
+/// What the pane says of a whole app or service that was lowered.
+const GIVES_WAY: &str = "lowered: other apps go first";
 /// How long a process the kernel ended for memory is said on the top line.
 const RECENT: Duration = Duration::from_secs(600);
 
@@ -441,7 +443,53 @@ impl Tasks {
                 "{n} of these are hidden by your search, and end too."
             )),
         }
-        Some(End::new(name, &procs, notes, self.real))
+        let end = End::new(name, &procs, notes, self.real);
+        // Paused, the terminal `tasks` is in could not be told to go on, and a
+        // paused desktop answers no key at all.
+        let seen = seen_through(&self.now.procs, &above);
+        let frozen = procs
+            .iter()
+            .any(|p| above.contains(&p.id.0) || seen.contains(&p.id.0) || holds_the_desktop(p));
+        let end = if frozen { end.unpausable() } else { end };
+        // An app is all of its control groups, and so is a service.
+        let whole = match key {
+            Key::App(_) => true,
+            Key::Program(_) => is_pile(app),
+            _ => false,
+        };
+        Some(if whole {
+            end.whole(self.weighable(&procs))
+        } else {
+            end
+        })
+    }
+
+    /// The systemd units these are in, and whether they are lowered. `None`
+    /// unless every one is the user's own, and all are lowered or none.
+    fn weighable(&self, procs: &[&Proc]) -> Option<(Vec<String>, bool)> {
+        let ours = format!("/user@{}.service/", unsafe { libc::geteuid() });
+        let mut units = Vec::new();
+        let mut lowered = None;
+        for p in procs {
+            let unit = crate::collect::whole(&p.unit)?;
+            if self.real && !unit.contains(&ours) {
+                return None;
+            }
+            let low = self.now.units.get(&p.unit)?.lowered?;
+            if *lowered.get_or_insert(low) != low {
+                return None;
+            }
+            units.push(unit.rsplit('/').next()?.to_string());
+        }
+        units.sort();
+        units.dedup();
+        Some((units, lowered?))
+    }
+
+    /// Whether any of these control groups gives way to every other.
+    fn lowered<'a>(&self, units: impl IntoIterator<Item = &'a String>) -> bool {
+        let mut units = units.into_iter().filter_map(|u| self.now.units.get(u));
+        units.any(|u| u.lowered == Some(true))
     }
 
     /// The processes whose row `/` has taken off the screen.
@@ -461,16 +509,10 @@ impl Tasks {
 
     /// This process and everything it was started from.
     fn above_us(&self) -> HashSet<i32> {
-        let parents: HashMap<i32, i32> = self.now.procs.iter().map(|p| (p.id.0, p.ppid)).collect();
-        let mut above = HashSet::new();
-        let mut at = std::process::id() as i32;
-        while self.real && above.insert(at) {
-            match parents.get(&at) {
-                Some(&up) if up > 0 => at = up,
-                _ => break,
-            }
+        match self.real {
+            true => above(&self.now.procs, std::process::id() as i32),
+            false => HashSet::new(),
         }
-        above
     }
 
     fn place(&self, key: &Key) -> Option<usize> {
@@ -569,6 +611,17 @@ fn columns(row: Row, used: &Use, known: bool, cards: bool) -> Row {
     }
     let (gpu, gpu_colour) = share(used.gpu, 90.0);
     row.badged(gpu, gpu_colour)
+}
+
+/// A word for a row whose processes are not simply running.
+fn state(used: &Use) -> Option<&'static str> {
+    if used.stuck > 0 {
+        Some("stuck")
+    } else if used.paused > 0 {
+        Some("paused")
+    } else {
+        None
+    }
 }
 
 /// What `/` finds a process by besides its name. The row has no room for any of
@@ -844,8 +897,8 @@ impl Screen for Tasks {
             let key = Key::App(app.name.clone());
             let open = self.is_open(&key);
             let mut row = Row::leaf(app.name.clone());
-            if app.used.stuck > 0 {
-                row = row.detail("stuck");
+            if let Some(state) = state(&app.used) {
+                row = row.detail(state);
             }
             (row.group, row.expanded) = (true, open);
             put(key, columns(row, &app.used, known, cards));
@@ -876,11 +929,7 @@ impl Screen for Tasks {
                         } else {
                             String::new()
                         },
-                        if p.used.stuck > 0 {
-                            "stuck".into()
-                        } else {
-                            String::new()
-                        },
+                        state(&p.used).unwrap_or_default().into(),
                     ];
                     let notes: Vec<String> = notes.into_iter().filter(|n| !n.is_empty()).collect();
                     if !notes.is_empty() {
@@ -894,12 +943,8 @@ impl Screen for Tasks {
                 for q in &p.processes {
                     let mut row = Row::leaf(crate::apps::name(&q.proc).0);
                     row.depth = if lone { 1 } else { 2 } + q.depth.min(6);
-                    let stuck = if q.used.stuck > 0 {
-                        " \u{b7} stuck"
-                    } else {
-                        ""
-                    };
-                    let detail = format!("{}{stuck}", q.proc.id.0);
+                    let state = state(&q.used).map(|s| format!(" \u{b7} {s}"));
+                    let detail = format!("{}{}", q.proc.id.0, state.unwrap_or_default());
                     row = findable(row.detail(detail), &q.proc);
                     put(Key::Process(q.proc.id), columns(row, &q.used, known, cards));
                 }
@@ -1015,6 +1060,9 @@ impl Screen for Tasks {
                     out.push(fact("programs", &app.programs.len().to_string()));
                 }
                 out.push(fact("processes", &processes.to_string()));
+                if self.lowered(&app.units) && !is_pile(app) {
+                    out.push(fact("priority", GIVES_WAY));
+                }
                 if let Some(n) = self.killed_in(&app.units) {
                     out.push(fact("killed", &format!("{n} for memory since it started")));
                 }
@@ -1038,6 +1086,9 @@ impl Screen for Tasks {
                 // A service is a control group of its own.
                 if is_pile(app) {
                     let unit = p.processes.first().map(|q| &q.proc.unit);
+                    if self.lowered(unit) {
+                        out.push(fact("priority", GIVES_WAY));
+                    }
                     if let Some(n) = self.killed_in(unit) {
                         out.push(fact("killed", &format!("{n} for memory since it started")));
                     }
@@ -1268,6 +1319,15 @@ impl Tasks {
         if let Some(tty) = &p.tty {
             out.push(fact("terminal", tty));
         }
+        if p.nice > 0 {
+            out.push(fact(
+                "priority",
+                &format!(
+                    "lowered {DIM}(nice {}): the rest of its app goes first{OFF}",
+                    p.nice
+                ),
+            ));
+        }
         if let Some(cwd) = &p.cwd {
             out.push(fact("folder", &shown(cwd)));
         }
@@ -1278,6 +1338,41 @@ impl Tasks {
         }
         out
     }
+}
+
+/// A process and everything it was started from.
+fn above(procs: &[Proc], from: i32) -> HashSet<i32> {
+    let parents: HashMap<i32, i32> = procs.iter().map(|p| (p.id.0, p.ppid)).collect();
+    let (mut above, mut at) = (HashSet::new(), from);
+    while above.insert(at) {
+        match parents.get(&at) {
+            Some(&up) if up > 0 => at = up,
+            _ => break,
+        }
+    }
+    above
+}
+
+/// Programs that keep terminals of their own and are looked at through another.
+/// What runs in one was started by its server, which no terminal started.
+const KEEPERS: [&str; 5] = ["tmux", "screen", "zellij", "dtach", "abduco"];
+
+/// The terminals `tasks` may be looked at through when it runs in a keeper:
+/// each that has the same keeper in it. Which of them shows it is not known.
+fn seen_through(procs: &[Proc], above_us: &HashSet<i32>) -> HashSet<i32> {
+    // tmux calls itself `tmux: server` and `tmux: client`.
+    let keeper = |p: &Proc| {
+        let name = p.comm.split(':').next().unwrap_or_default().to_lowercase();
+        KEEPERS.into_iter().find(|k| *k == name)
+    };
+    let ours: HashSet<&str> = (procs.iter().filter(|p| above_us.contains(&p.id.0)))
+        .filter_map(keeper)
+        .collect();
+    procs
+        .iter()
+        .filter(|p| keeper(p).is_some_and(|k| ours.contains(k)))
+        .flat_map(|p| above(procs, p.id.0))
+        .collect()
 }
 
 fn is_pile(app: &App) -> bool {
@@ -1812,6 +1907,83 @@ mod tests {
                 assert!(width(&tui_core::width::unstyled(&line)) <= 60, "{line:?}");
             }
         }
+    }
+
+    /// Inside tmux, what started `tasks` is tmux's server, and the terminal it is
+    /// seen through is above its client.
+    #[test]
+    fn the_terminal_around_tmux_is_seen_through() {
+        let named = |pid, up, comm: &str| {
+            let mut p = proc(pid, up, &["x"]);
+            p.comm = comm.into();
+            p
+        };
+        let procs = [
+            named(10, 1, "wezterm-gui"),
+            named(11, 10, "bash"),
+            named(12, 11, "tmux: client"),
+            named(20, 1, "tmux: server"),
+            named(21, 20, "bash"),
+            named(22, 21, "tasks"),
+            named(30, 1, "browser"),
+        ];
+        let us = above(&procs, 22);
+        assert_eq!(us, HashSet::from([22, 21, 20, 1]));
+        let seen = seen_through(&procs, &us);
+        assert!(seen.contains(&10) && seen.contains(&12) && !seen.contains(&30));
+        // Not in tmux, somebody else's tmux is nothing to us.
+        assert!(seen_through(&procs, &above(&procs, 30)).is_empty());
+    }
+
+    /// Lowering an app asks systemd about its units, and only where it can be
+    /// undone.
+    #[test]
+    fn an_app_is_lowered_by_its_units() {
+        let t0 = Instant::now();
+        let world = |lowered| {
+            let read = move || {
+                let mut s = sample(t0, vec![proc(100, 1, &["term"])]);
+                let unit = crate::collect::Unit {
+                    lowered,
+                    ..Default::default()
+                };
+                s.units.insert(crate::apps::tests::TERM.into(), unit);
+                s
+            };
+            Tasks::reading(Box::new(read), 100, Names::default())
+        };
+        let last = |s: &Tasks| {
+            let mut end = s.end(&Key::App("Term".into())).unwrap();
+            end.rows().pop().unwrap().label
+        };
+        assert_eq!(last(&world(Some(false))), "lower its priority");
+        assert_eq!(last(&world(Some(true))), "give its priority back");
+        assert_eq!(last(&world(None)), "pause it");
+        let mut s = world(Some(true));
+        let sel = at(&mut s, "Term");
+        assert!(s.pane(sel, 80, 40).lines.join("\n").contains(GIVES_WAY));
+    }
+
+    /// A paused desktop answers no key, so nothing could let it go on.
+    #[test]
+    fn the_desktop_is_not_offered_a_pause() {
+        let t0 = Instant::now();
+        let read = move || {
+            let mut shell = proc(42, 1, &["gnome-shell"]);
+            shell.unit =
+                "/user.slice/user-1.slice/user@1.service/session.slice/org.gnome.Shell@user.service"
+                    .into();
+            sample(t0, vec![shell, proc(100, 1, &["term"])])
+        };
+        let s = Tasks::reading(Box::new(read), 100, Names::default());
+        let labels = |key: Key| {
+            let mut end = s.end(&key).unwrap();
+            end.rows().into_iter().map(|r| r.label).collect::<Vec<_>>()
+        };
+        assert!(labels(Key::Program((42, 42)))
+            .iter()
+            .all(|l| !l.starts_with("pause")));
+        assert!(labels(Key::App("Term".into())).contains(&"pause it".to_string()));
     }
 
     /// Near its limit, or busy and slow, is said beside the verdict.

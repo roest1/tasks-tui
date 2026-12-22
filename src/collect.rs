@@ -44,6 +44,8 @@ pub struct Proc {
     /// How long it has been in `D` without using any CPU, as far as samples
     /// show. `None` when it is not. See `Sample::follow`.
     pub still: Option<Duration>,
+    /// From -20 to 19: the higher, the less it gets when the CPUs are wanted.
+    pub nice: i64,
     /// The kernel's name for it: at most 15 bytes, and what it calls itself.
     pub comm: String,
     pub args: Vec<String>,
@@ -77,6 +79,24 @@ pub struct Unit {
     /// Processes in it the kernel has ended for want of memory, since it was
     /// made.
     pub killed: Option<u64>,
+    /// Whether the whole scope or service it is in gives way to every other
+    /// one. `None` where that cannot be said or set: no cpu controller, or a
+    /// weight somebody chose, which undoing ours would lose.
+    pub lowered: Option<bool>,
+}
+
+/// The scope or service a control group is in, as a path: an app may make
+/// groups of its own below it. `user@1000.service` only holds the user's systemd.
+pub fn whole(unit: &str) -> Option<&str> {
+    let mut end = 0;
+    for part in unit.split('/') {
+        end += part.len();
+        if (part.ends_with(".scope") || part.ends_with(".service")) && !part.starts_with("user@") {
+            return Some(&unit[..end]);
+        }
+        end += 1;
+    }
+    None
 }
 
 #[derive(Debug, Clone)]
@@ -243,6 +263,17 @@ impl Machine {
         }
     }
 
+    fn lowered(&self, path: &str) -> Option<bool> {
+        let dir = self.cgroup.join(path.trim_start_matches('/'));
+        let idle = text(&dir.join("cpu.idle"));
+        let weight = text(&dir.join("cpu.weight"));
+        match (idle.trim(), weight.trim()) {
+            ("1", _) => Some(true),
+            ("0", "100") => Some(false),
+            _ => None,
+        }
+    }
+
     fn unit(&self, path: &str, twice: &HashSet<String>) -> Unit {
         let dir = self.cgroup.join(path.trim_start_matches('/'));
         let (disk, disk_from) = self.disk(path, twice);
@@ -251,6 +282,7 @@ impl Machine {
             disk,
             disk_from,
             killed: count(&text(&dir.join("memory.events")), "oom_kill"),
+            lowered: whole(path).and_then(|w| self.lowered(w)),
         }
     }
 
@@ -272,6 +304,7 @@ impl Machine {
             id: (stat.pid, stat.starttime),
             ppid: stat.ppid,
             state: stat.state,
+            nice: stat.nice,
             comm: printable(&stat.comm),
             tty: tty(stat.tty_nr),
             // kthreadd and its children: no memory, folder or command line.
@@ -499,6 +532,15 @@ mod tests {
         fs::write(root.join("cgroup/system.slice/io.stat"), "").unwrap();
         assert_eq!(read("/system.slice/other.service"), (None, None));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_group_is_in_the_first_scope_or_service_on_the_way_down() {
+        let app = "/user.slice/user-1.slice/user@1.service/app.slice/app-x-1.scope";
+        assert_eq!(whole(app), Some(app));
+        assert_eq!(whole(&format!("{app}/inner/a.service")), Some(app));
+        assert_eq!(whole("/user.slice/user-1.slice/user@1.service"), None);
+        assert_eq!(whole("/"), None);
     }
 
     #[test]

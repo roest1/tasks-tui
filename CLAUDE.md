@@ -51,6 +51,15 @@ hostnames.
 - **`x` is offered only where it can end something** (`Tasks::to_end`, `Tasks::spared`). The
   footer leaves it out elsewhere, and the pane says why. Whose a process is gets asked of the
   kernel, with signal 0: its uid is not the answer when `tasks` runs as root.
+- **A whole app or service is lowered with systemd's `CPUWeight=idle`, never a nice value**
+  (`End::whole`). The CPUs are shared out between control groups first: at nice 19, an app in its
+  own group still got 49% of a CPU against 49% for another at 0. Offered only where the weight was
+  the default, so undoing it loses nobody's setting.
+- **A priority inside an app is set by number, between two looks through the pidfd that find the process
+  alive** (`Target::lower`), on every thread. Alive before and after, the number was its own.
+- **No pause for what `tasks` is drawn by or the desktop** (`End::unpausable`): nothing could let
+  them go on. In tmux and its like that is also the terminal around it (`seen_through`), which
+  did not start `tasks`.
 - **One thing of the user's own is refused: their systemd,** which takes the whole login with
   it even when asked nicely. Everything else is theirs to end, because the day it is needed is
   the day something is stuck. Do not grow the list.
