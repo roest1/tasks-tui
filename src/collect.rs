@@ -66,6 +66,9 @@ pub struct Unit {
     /// The group above that `disk` was counted for, everything else in it
     /// included. `None` where it is this group's own.
     pub disk_from: Option<String>,
+    /// Processes in it the kernel has ended for want of memory, since it was
+    /// made.
+    pub killed: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -79,6 +82,8 @@ pub struct Sample {
     pub memory_total: u64,
     pub memory_available: u64,
     pub pressure: Pressure,
+    /// Processes the kernel has ended for want of memory since it started.
+    pub killed: Option<u64>,
     pub procs: Vec<Proc>,
     /// Filled in by whoever reads the cards: see `gpu::Cards`.
     pub gpus: Vec<crate::gpu::Gpu>,
@@ -139,6 +144,7 @@ impl Machine {
             memory_total: line_number(&meminfo, "MemTotal:") * 1024,
             memory_available: line_number(&meminfo, "MemAvailable:") * 1024,
             pressure: pressure(&self.proc.join("pressure"), ""),
+            killed: count(&text(&self.proc.join("vmstat")), "oom_kill"),
             procs,
             gpus: Vec::new(),
             units,
@@ -198,6 +204,7 @@ impl Machine {
             pressure: pressure(&dir, ".pressure"),
             disk,
             disk_from,
+            killed: count(&text(&dir.join("memory.events")), "oom_kill"),
         }
     }
 
@@ -323,6 +330,14 @@ fn line_number(text: &str, key: &str) -> u64 {
         .unwrap_or(0)
 }
 
+/// The number after `key` and a space, on a line of its own. `None` where the
+/// line is not there: an old kernel, or no memory controller.
+fn count(text: &str, key: &str) -> Option<u64> {
+    text.lines()
+        .find_map(|l| l.strip_prefix(key)?.strip_prefix(' '))
+        .and_then(|n| n.trim().parse().ok())
+}
+
 /// Pages resident and not shared. Adding up whole resident sizes counts a
 /// browser's libraries once for each of its processes.
 fn own_pages(statm: &str) -> u64 {
@@ -432,6 +447,14 @@ mod tests {
     }
 
     #[test]
+    fn a_count_is_the_line_of_its_own_name() {
+        let events = "low 0\nhigh 3\nmax 1\noom 2\noom_kill 1\noom_group_kill 0\n";
+        assert_eq!(count(events, "oom_kill"), Some(1));
+        assert_eq!(count(events, "oom"), Some(2));
+        assert_eq!(count("oom_kill_x 4\n", "oom_kill"), None);
+    }
+
+    #[test]
     fn a_command_line_cannot_carry_an_escape() {
         assert_eq!(args(b"a\0b\x1b[2Jc\n\0\0"), ["a", "b [2Jc "]);
         assert!(args(b"").is_empty());
@@ -444,7 +467,9 @@ mod tests {
         assert_eq!(s.pressure, Pressure::default());
         assert_eq!(s.pressure.cpu, None);
         assert!(s.procs.is_empty());
-        assert_eq!(nowhere.unit("/x.scope", &HashSet::new()).disk, None);
+        let unit = nowhere.unit("/x.scope", &HashSet::new());
+        assert_eq!((unit.disk, unit.killed), (None, None));
+        assert_eq!(s.killed, None);
     }
 
     /// This process, on whatever machine the tests run on.

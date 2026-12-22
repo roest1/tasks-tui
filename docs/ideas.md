@@ -6,9 +6,6 @@ this repo.
 
 ## In order
 
-1. **Killed for memory.** Each control group's `memory.events` counts `oom_kill`, readable
-   without root. "The kernel ended a process of Firefox for memory 3 min ago" answers why a
-   tab died. It belongs beside the verdict, as what happened, not who caused it.
 3. **Rewind while open.** Keep the last N samples in memory and step back through them. No
    file, no service. It answers "it was slow two minutes ago and now it is not".
 4. **Too hot, or held back.** CPU temperature from `/sys/class/hwmon` (`coretemp`, `k10temp`)

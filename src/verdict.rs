@@ -146,6 +146,46 @@ fn most(old: Option<&Sample>, new: &Sample, apps: &[App], thing: Thing) -> Optio
     }
 }
 
+/// What the kernel ended for want of memory between two samples, by what it
+/// was in, and how many. `None` for what it was in that is gone with it: the
+/// machine's count says how many more there were.
+///
+/// Whose memory ran out is not said. That is a cause, and nothing here shows it.
+pub fn killed(old: Option<&Sample>, new: &Sample, apps: &[App]) -> Vec<(Option<String>, u64)> {
+    let Some(old) = old else {
+        return Vec::new();
+    };
+    let mut by_name: Vec<(Option<String>, u64)> = Vec::new();
+    let mut add = |name: Option<String>, n: u64| match by_name.iter_mut().find(|k| k.0 == name) {
+        Some(k) => k.1 += n,
+        None => by_name.push((name, n)),
+    };
+    let mut told = 0;
+    for (app, unit) in apps
+        .iter()
+        .flat_map(|a| a.units.iter().map(move |u| (a, u)))
+    {
+        let Some(now) = new.units.get(unit).and_then(|u| u.killed) else {
+            continue;
+        };
+        // A group not seen before may have counted for long before: what it
+        // counted is not news. The machine's count still is.
+        let Some(was) = old.units.get(unit).and_then(|u| u.killed) else {
+            continue;
+        };
+        if now > was {
+            add(Some(called(app, unit)), now - was);
+            told += now - was;
+        }
+    }
+    if let (Some(was), Some(now)) = (old.killed, new.killed) {
+        if now.saturating_sub(was) > told {
+            add(None, now - was - told);
+        }
+    }
+    by_name
+}
+
 /// The program, or the helper doing most of its work: a build that an editor
 /// or an agent started is the build's doing, and the row it is in is not.
 pub fn busiest(p: &Program, of: impl Fn(&Process) -> f64) -> String {
@@ -375,6 +415,33 @@ mod tests {
         assert_eq!(say(None, 97.0), full);
         assert!(say(wait(1.0), 50.0).starts_with("Not slow"));
         assert!(say(wait(40.0), 97.0).starts_with("Slow: waiting for CPU"));
+    }
+
+    #[test]
+    fn what_the_kernel_ended_for_memory_is_told_by_what_it_was_in() {
+        let (mut a, mut b) = world(Pressure::default(), Pressure::default());
+        let set = |s: &mut Sample, unit: &str, n| s.units.get_mut(unit).unwrap().killed = n;
+        set(&mut a, WEB, Some(1));
+        set(&mut b, WEB, Some(3));
+        set(&mut a, DB, Some(0));
+        set(&mut b, DB, Some(1));
+        // Seen for the first time: whenever its kills were, they are not news.
+        a.units.remove(TERM);
+        set(&mut b, TERM, Some(5));
+        (a.killed, b.killed) = (Some(10), Some(14));
+        let apps = group(Some(&a), &b, 100, &mut Names::default());
+        let mut got = killed(Some(&a), &b, &apps);
+        got.sort();
+        assert_eq!(
+            got,
+            [(None, 1), (Some("db".into()), 1), (Some("web".into()), 2)]
+        );
+        assert!(killed(None, &b, &apps).is_empty());
+        // Not counted is not none.
+        (a.killed, b.killed) = (None, None);
+        set(&mut b, WEB, Some(1));
+        set(&mut b, DB, None);
+        assert!(killed(Some(&a), &b, &apps).is_empty());
     }
 
     #[test]
