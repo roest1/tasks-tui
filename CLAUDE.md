@@ -52,8 +52,9 @@ hostnames.
 - **One thing of the user's own is refused: their systemd,** which takes the whole login with
   it even when asked nicely. Everything else is theirs to end, because the day it is needed is
   the day something is stuck. Do not grow the list.
-- **`stuck` is state `D` at two samples running** (`Use::stuck`). Once is a disk being read,
-  every day. A signal to one waits for it to come out of the kernel, and `x` says that.
+- **`stuck` is ten seconds in state `D` with no CPU used** (`Proc::stuck`). Not `D` at two samples:
+  a healthy disk read is in it at most of them. A signal to one waits for it to come out of the
+  kernel, and `x` says that.
 - **The warnings on a desktop are two** (`holds_the_desktop`). Until 2026-12-17 `pipewire`
   said it could log you out, as `gnome-shell` did, and a warning that is mostly wrong is not
   read. Only GNOME's shell and the session bus are known to take the desktop with them.

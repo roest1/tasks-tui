@@ -110,6 +110,11 @@ impl Tasks {
             let mut s = moments[turn].sample();
             s.gpus = gpus.clone();
             s.at = start + Duration::from_secs(turn as u64);
+            // What is inside the kernel here has been for a while: there are no
+            // ten seconds of samples to show it.
+            for p in s.procs.iter_mut().filter(|p| turn == 0 && p.state == 'D') {
+                p.still = Some(Duration::from_secs(60));
+            }
             turn = last.min(turn + 1);
             s
         };
@@ -135,7 +140,8 @@ impl Tasks {
     }
 
     pub fn reading(mut read: Box<dyn FnMut() -> Sample>, hz: u64, names: Names) -> Self {
-        let now = read();
+        let mut now = read();
+        now.follow(None);
         let mut s = Self {
             read,
             hz,
@@ -164,7 +170,8 @@ impl Tasks {
     }
 
     fn refresh(&mut self) {
-        let next = (self.read)();
+        let mut next = (self.read)();
+        next.follow(Some(&self.now));
         self.old = Some(std::mem::replace(&mut self.now, next));
         self.due = Instant::now() + EVERY;
         if let Some(cpu) = self.cpu() {
@@ -393,7 +400,7 @@ impl Tasks {
         } else if is_pile(app) {
             notes.push("This is a service: systemd may start it again.".into());
         }
-        match procs.iter().filter(|p| p.state == 'D').count() {
+        match procs.iter().filter(|p| p.stuck()).count() {
             0 => {}
             n if n == procs.len() => notes.push(
                 "It is inside the kernel, waiting on a disk or a driver, and acts on no \
@@ -1501,9 +1508,12 @@ mod tests {
             let mut copy = on(proc(110, 100, &["rsync"]), "pts/0", "/src");
             copy.state = 'D';
             let procs = vec![proc(100, 1, &["term"]), copy];
-            sample(t0 + Duration::from_secs(turn), procs)
+            sample(t0 + Duration::from_secs(turn * 6), procs)
         };
         let mut s = Tasks::reading(Box::new(read), 100, Names::default());
+        s.refresh();
+        let sel = at(&mut s, "Term");
+        assert_eq!(s.rows()[sel].detail, None, "six seconds can be a slow disk");
         s.refresh();
         let rows = s.rows();
         let term = rows.iter().find(|r| r.label.starts_with("Term")).unwrap();

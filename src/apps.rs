@@ -21,7 +21,7 @@ pub struct Use {
     /// Percent of one card, so a program that fills two is at 200.
     pub gpu: Option<f64>,
     pub gpu_memory: Option<u64>,
-    /// Processes inside the kernel at both of the last two samples (`D`).
+    /// Processes that stay inside the kernel (`Proc::stuck`).
     pub stuck: u32,
 }
 
@@ -203,8 +203,7 @@ fn usage(old: Option<&Sample>, new: &Sample, hz: u64) -> HashMap<Id, Use> {
                 disk: p.disk.map(|n| rate(n, was.and_then(|w| w.disk), 1.0)),
                 gpu,
                 gpu_memory,
-                // Once is a moment's wait for a disk, which is every day.
-                stuck: (p.state == 'D' && was.is_some_and(|w| w.state == 'D')) as u32,
+                stuck: p.stuck() as u32,
             };
             (p.id, used)
         })
@@ -999,25 +998,29 @@ pub(crate) mod tests {
         assert_eq!(usage(None, &b, 100)[&(100, 100)].cpu, 0.0);
     }
 
-    /// Inside the kernel once is a disk being read. Twice running is stuck.
+    /// Being inside the kernel is a disk being read. Staying there without using
+    /// any CPU is stuck.
     #[test]
-    fn stuck_is_inside_the_kernel_at_two_samples() {
+    fn stuck_is_standing_still_inside_the_kernel() {
         let t0 = Instant::now();
-        let at = |secs, states: [char; 3]| {
+        let mut last: Option<Sample> = None;
+        for secs in [0, 2, 4, 6, 8, 10, 12] {
             let procs = (0..3).map(|i| {
                 let mut p = proc(100 + i, 1, &["x"]);
-                p.state = states[i as usize];
+                // Reading a disk, which takes some CPU, and out for a moment.
+                p.ticks = if i == 1 { secs } else { 0 };
+                p.state = if i == 2 && secs == 6 { 'S' } else { 'D' };
                 p
             });
-            sample(t0 + Duration::from_secs(secs), procs.collect())
-        };
-        let (a, b) = (at(0, ['D', 'S', 'D']), at(2, ['D', 'D', 'R']));
-        let used = usage(Some(&a), &b, 100);
-        let stuck = |pid| used[&(pid, pid as u64)].stuck;
-        assert_eq!((stuck(100), stuck(101), stuck(102)), (1, 0, 0));
-        assert_eq!(usage(None, &b, 100)[&(100, 100)].stuck, 0);
-        let apps = group(Some(&a), &b, 100, &mut Names::default());
-        assert_eq!(apps[0].used.stuck, 1);
+            let mut s = sample(t0 + Duration::from_secs(secs), procs.collect());
+            s.follow(last.as_ref());
+            let used = usage(last.as_ref(), &s, 100);
+            let stuck = [100, 101, 102].map(|pid| used[&(pid, pid as u64)].stuck);
+            assert_eq!(stuck, [(secs >= 10) as u32, 0, 0], "after {secs} s");
+            let apps = group(last.as_ref(), &s, 100, &mut Names::default());
+            assert_eq!(apps[0].used.stuck, (secs >= 10) as u32);
+            last = Some(s);
+        }
     }
 
     /// A process of somebody else's hides its disk use, and its control group
