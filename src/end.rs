@@ -6,9 +6,14 @@
 //! on its number: a pid that was reused while the question was on the screen
 //! cannot be hit by the answer.
 //!
-//! A priority has no pidfd call. It is set by number, between two looks through
-//! the handle that find the process alive: alive before and after, the number
-//! was its own in between.
+//! What is a scope or service of its own is lowered whole, by asking systemd to
+//! run it only when nothing beside it wants the CPU, which can be undone. A
+//! nice value would do nothing there: the kernel shares the CPUs out between
+//! control groups first, and compares nice values only inside one.
+//!
+//! For part of an app a nice value is all there is. It has no pidfd call. It is
+//! set by number, between two looks through the handle that find the process
+//! alive: alive before and after, the number was its own in between.
 
 use crate::collect::{Id, Proc};
 use crate::draw::{colour, BOLD, DIM, OFF, YEL};
@@ -16,6 +21,7 @@ use procfs_core::process::Stat;
 use procfs_core::FromRead;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use tui_core::{Action, Flow, Pane, Row, Screen, Tick};
 
@@ -166,7 +172,46 @@ enum Choice {
     Force,
     Pause,
     GoOn,
+    /// A nice value, which counts inside its app.
     Lower,
+    /// The whole scope or service, behind every other.
+    GiveWay,
+    TakeBack,
+}
+
+/// How its priority can be lowered.
+enum Lowering {
+    Nice,
+    /// The systemd units it is all of, and whether they are lowered now.
+    Units(Vec<String>, bool),
+    No,
+}
+
+/// Asks the user's systemd to run a unit only when nothing beside it wants the
+/// CPU, or as ever. For as long as the unit or the login lasts. Whether it did.
+fn weigh(unit: &str, idle: bool) -> bool {
+    let weight = if idle { "CPUWeight=idle" } else { "CPUWeight=" };
+    let asked = Command::new("systemctl")
+        .args(["--user", "--runtime", "set-property", "--", unit, weight])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut asked) = asked else {
+        return false;
+    };
+    // It answers in milliseconds. One that does not must not hold the screen.
+    let since = Instant::now();
+    while since.elapsed() < Duration::from_secs(2) {
+        match asked.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
+            Err(_) => return false,
+        }
+    }
+    let _ = asked.kill();
+    let _ = asked.wait();
+    false
 }
 
 fn pidfd(pid: i32) -> io::Result<OwnedFd> {
@@ -211,6 +256,9 @@ pub struct End {
     /// Whether pausing is offered: not for what `tasks` is drawn by, or the
     /// desktop, which nobody could then get back to.
     pausable: bool,
+    lowering: Lowering,
+    /// systemd did not do what it was asked.
+    refused: bool,
     /// The rows as last listed.
     choices: Vec<Choice>,
 }
@@ -228,6 +276,8 @@ impl End {
             late: false,
             real,
             pausable: true,
+            lowering: Lowering::Nice,
+            refused: false,
             choices: Vec::new(),
         };
         end.choices = end.choices();
@@ -241,6 +291,14 @@ impl End {
         self
     }
 
+    /// For a whole app or service: these units are all of it, and lowered or not
+    /// now. `None` where systemd cannot lower it, and then nothing is offered.
+    pub fn whole(mut self, units: Option<(Vec<String>, bool)>) -> Self {
+        self.lowering = units.map_or(Lowering::No, |(u, low)| Lowering::Units(u, low));
+        self.choices = self.choices();
+        self
+    }
+
     fn running(&self) -> impl Iterator<Item = &Target> {
         self.targets.iter().filter(|t| t.state == State::Running)
     }
@@ -250,7 +308,7 @@ impl End {
     fn choices(&self) -> Vec<Choice> {
         let settled = matches!(
             self.sent,
-            Some((_, Choice::Pause | Choice::GoOn | Choice::Lower))
+            Some((_, did)) if !matches!(did, Choice::Ask | Choice::Force)
         );
         if self.count(State::Running) == 0 || settled {
             return vec![Choice::Nothing];
@@ -262,8 +320,11 @@ impl End {
                 false => Choice::Pause,
             });
         }
-        if self.running().any(|t| t.nice < LOWEST) {
-            out.push(Choice::Lower);
+        match self.lowering {
+            Lowering::Units(_, true) => out.push(Choice::TakeBack),
+            Lowering::Units(_, false) => out.push(Choice::GiveWay),
+            Lowering::Nice if self.running().any(|t| t.nice < LOWEST) => out.push(Choice::Lower),
+            Lowering::Nice | Lowering::No => {}
         }
         out
     }
@@ -324,6 +385,20 @@ impl End {
         }
         self.sent = Some((Instant::now(), Choice::Lower));
     }
+
+    fn weigh(&mut self, idle: bool) {
+        if let (Lowering::Units(units, _), true) = (&self.lowering, self.real) {
+            // Every one of them, whatever became of the one before.
+            let done = units.iter().filter(|u| weigh(u, idle)).count();
+            self.refused = done < units.len();
+        }
+        let did = if idle {
+            Choice::GiveWay
+        } else {
+            Choice::TakeBack
+        };
+        self.sent = Some((Instant::now(), did));
+    }
 }
 
 impl Screen for End {
@@ -343,8 +418,10 @@ impl Screen for End {
                 Choice::Force => Row::leaf("force it to stop").detail("unsaved work is lost"),
                 Choice::Pause => Row::leaf("pause it").detail("it waits, holding its memory"),
                 Choice::GoOn => Row::leaf("let it go on").detail("it was paused"),
-                Choice::Lower => {
-                    Row::leaf("lower its priority").detail("it runs when nothing else wants to")
+                Choice::Lower => Row::leaf("lower its priority").detail("only within its app"),
+                Choice::GiveWay => Row::leaf("lower its priority").detail("other apps go first"),
+                Choice::TakeBack => {
+                    Row::leaf("give its priority back").detail("other apps go first now")
                 }
             })
             .collect()
@@ -364,6 +441,12 @@ impl Screen for End {
         let lowered = self.running().filter(|t| t.nice >= LOWEST).count();
         out.push(match (did, running) {
             (Some(Choice::Pause), _) => format!("{BOLD}Paused {paused} of {running}.{OFF}"),
+            (Some(Choice::GoOn), _) if paused > 0 => format!("{BOLD}Stopped again.{OFF}"),
+            (Some(Choice::GiveWay | Choice::TakeBack), _) if self.refused => {
+                format!("{BOLD}systemd did not do it.{OFF}")
+            }
+            (Some(Choice::GiveWay), _) => format!("{BOLD}Lowered.{OFF}"),
+            (Some(Choice::TakeBack), _) => format!("{BOLD}As it was.{OFF}"),
             (Some(Choice::GoOn), _) => format!("{BOLD}Going on.{OFF}"),
             (Some(Choice::Lower), _) => format!("{BOLD}Lowered {lowered} of {running}.{OFF}"),
             (Some(_), 0) => format!("{BOLD}Ended.{OFF}"),
@@ -390,7 +473,19 @@ impl Screen for End {
                 "x on it again lets it go on. Until then it answers nothing.",
             )),
             Some(Choice::Lower) => {
-                out.push(colour(YEL, "It stays lowered: raising it back needs root."))
+                out.push(colour(
+                    YEL,
+                    "The rest of its app goes first. Raising it back needs root.",
+                ));
+            }
+            // Its shell took the terminal back when it stopped, and the kernel
+            // stops whatever else reads from it.
+            Some(Choice::GoOn) if paused > 0 => out.push(colour(
+                YEL,
+                "It wants the terminal it was started in. Type fg there.",
+            )),
+            Some(Choice::GiveWay) if !self.refused => {
+                out.push(colour(YEL, "Other apps go first. x on it again undoes it."))
             }
             Some(Choice::Ask | Choice::Force) if stuck => out.push(colour(
                 YEL,
@@ -441,6 +536,8 @@ impl Screen for End {
             Choice::Pause => self.signal(libc::SIGSTOP),
             Choice::GoOn => self.signal(libc::SIGCONT),
             Choice::Lower => self.lower(),
+            Choice::GiveWay => self.weigh(true),
+            Choice::TakeBack => self.weigh(false),
         }
         match self.choices() == self.choices {
             true => Flow::Dirty,
@@ -453,6 +550,16 @@ impl Screen for End {
         let Some((at, did)) = self.sent else {
             return Tick::Idle;
         };
+        if did == Choice::GoOn && at.elapsed() < PATIENCE {
+            // Whether it did: it may stop again as soon as it reads.
+            let paused = |end: &Self| end.running().filter(|t| t.paused).count();
+            let was = paused(self);
+            self.targets.iter_mut().for_each(Target::look);
+            return match paused(self) == was {
+                true => Tick::Wake(Duration::from_millis(100)),
+                false => Tick::Changed,
+            };
+        }
         if !matches!(did, Choice::Ask | Choice::Force) {
             return Tick::Idle;
         }
@@ -480,7 +587,7 @@ impl Screen for End {
 mod tests {
     use super::*;
     use crate::collect::Machine;
-    use std::process::{Child, Command, Stdio};
+    use std::process::Child;
 
     /// Every caller waits for what it was given.
     #[allow(clippy::zombie_processes)]
@@ -619,6 +726,51 @@ mod tests {
         child.wait().unwrap();
     }
 
+    /// As one that reads a terminal its shell has taken back does.
+    #[test]
+    fn one_that_stops_again_is_not_said_to_go_on() {
+        let twice = "kill -STOP $$; kill -STOP $$; sleep 60";
+        let (mut child, mut p) = started("sh", &["-c", twice]);
+        for _ in 0..200 {
+            if state_of(p.id.0).0 == 'T' {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        p.state = 'T';
+        let mut end = End::new("sh".into(), &[&p], Vec::new(), true);
+        assert_eq!(rows(&mut end)[3], "let it go on");
+        end.on_action(Action::Activate, 3);
+        for _ in 0..200 {
+            end.tick();
+            if pane(&mut end).contains("Stopped again.") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(pane(&mut end).contains("Type fg there"));
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    /// A whole app is lowered by its units, and that is undone the same way.
+    #[test]
+    fn a_whole_app_can_get_its_priority_back() {
+        let p = crate::apps::tests::proc(10, 1, &["term"]);
+        let end = |units| End::new("Term".into(), &[&p], Vec::new(), false).whole(units);
+        let units = |low| Some((vec!["app-x-1.scope".to_string()], low));
+        let mut low = end(units(false));
+        assert_eq!(rows(&mut low)[4], "lower its priority");
+        low.on_action(Action::Activate, 4);
+        assert!(pane(&mut low).contains("undoes it"));
+        let mut back = end(units(true));
+        assert_eq!(rows(&mut back)[4], "give its priority back");
+        back.on_action(Action::Activate, 4);
+        assert!(pane(&mut back).contains("As it was."));
+        // A nice value would do nothing for it, so it is not offered instead.
+        assert_eq!(rows(&mut end(None)).len(), 4);
+    }
+
     #[test]
     fn lowered_is_every_thread_and_stays() {
         let (mut child, p) = started("sleep", &["60"]);
@@ -627,7 +779,7 @@ mod tests {
         end.on_action(Action::Activate, 4);
         assert_eq!(state_of(p.id.0).1, LOWEST);
         let text = tui_core::width::unstyled(&pane(&mut end)).into_owned();
-        assert!(text.contains("Lowered 1 of 1.") && text.contains("raising it back needs root"));
+        assert!(text.contains("Lowered 1 of 1.") && text.contains("Raising it back needs root"));
         assert!(text.contains("sleep "), "{text}");
         // Nothing lower to go to.
         let mut lowest = p.clone();

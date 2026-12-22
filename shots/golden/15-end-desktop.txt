@@ -1,34 +1,34 @@
 End gnome-shell?
- [ leave it running ]                               │This ends 1 process.
-   ask it to close     it can save first            │
-   force it to stop     unsaved work is lost        │This logs you out and closes every app. Unsaved work is lost.
-   lower its priority     it runs when nothing els… │
-                                                    │gnome-shell 1500
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
-                                                    │
+ [ leave it running ]                         │This ends 1 process.
+   ask it to close     it can save first      │
+   force it to stop     unsaved work is lost  │This logs you out and closes every app. Unsaved work is lost.
+                                              │
+                                              │gnome-shell 1500
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
  enter does what the row says · / filter · < collapse · - back · ctrl-c quit
