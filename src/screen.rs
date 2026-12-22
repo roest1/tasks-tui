@@ -188,12 +188,14 @@ impl Tasks {
         next.follow(last.as_deref());
         let next = Rc::new(next);
         self.past.push_back(next.clone());
-        if self.past.len() > KEEP {
-            self.past.pop_front();
-        } else if self.back > 0 {
+        if self.back > 0 {
             // What is on the screen stays there while readings go on.
             self.back += 1;
         }
+        if self.past.len() > KEEP {
+            self.past.pop_front();
+        }
+        // Until it is the oldest kept, and that goes.
         self.back = self.back.min(self.past.len() - 1);
         self.due = Instant::now() + EVERY;
         if let Some(cpu) = last.as_deref().and_then(|l| cpu_between(l, &next)) {
@@ -1083,10 +1085,12 @@ impl Screen for Tasks {
                 out.extend(wrap_words(&self.headline(), cells));
                 out.push(String::new());
                 out.extend(wait_lines(&self.now.pressure, cols));
-                if !self.kills.is_empty() {
+                // Gone back to before one, it has not happened yet.
+                let mut kills = self.kills.iter().rev().filter(|k| k.at <= self.now.at);
+                if let Some(last) = kills.next() {
                     out.push(String::new());
                     out.push(format!("{DIM}killed for want of memory, while open{OFF}"));
-                    for k in self.kills.iter().rev() {
+                    for k in std::iter::once(last).chain(kills) {
                         let what = k.what.as_deref().unwrap_or("something that has gone");
                         let n = if k.n > 1 {
                             format!(" \u{d7}{}", k.n)
@@ -1749,6 +1753,10 @@ mod tests {
         s.refresh();
         assert!(!s.headline().contains("killed"));
         assert!(pane(&mut s).contains("11 min ago"));
+        // Before it happened, neither says it.
+        s.rewind(2);
+        assert!(!s.headline().contains("killed"));
+        assert!(!pane(&mut s).contains("killed for want of memory"));
     }
 
     /// A process that stayed inside the kernel is said to be stuck, and `x`
@@ -2101,6 +2109,11 @@ mod tests {
             s.refresh();
         }
         assert_eq!(s.past.len(), KEEP);
+        // With all of them kept, what is shown still stays.
+        s.rewind(5);
+        let shown = s.now.at;
+        s.refresh();
+        assert_eq!((s.now.at, s.back), (shown, 6));
         s.rewind(KEEP * 2);
         assert_eq!(s.back, KEEP - 1);
         // The oldest kept has nothing before it to make a rate with.
