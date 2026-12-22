@@ -6,8 +6,7 @@ this repo.
 
 ## In order
 
-5. **Battery draw.** `/sys/class/power_supply/BAT*/power_now`, or `current_now` times
-   `voltage_now`. The whole machine, on battery only; a dash on mains.
+Everything that was here is built. Recording is next, if rewind shows it is wanted.
 
 ## Recording (later, and never on by itself)
 

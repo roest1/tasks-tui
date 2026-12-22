@@ -206,6 +206,21 @@ pub fn lines(s: &Sample, cards: &Cards) -> Vec<Line> {
         n => line("disk temperature", Said::Measured, format!("{n} drives")),
     });
 
+    out.push(match &h.battery {
+        None => line("battery", Said::None, "none in /sys/class/power_supply"),
+        Some(b) if b.watts.is_none() && b.draining => line(
+            "battery",
+            Said::Missing,
+            "it says neither power_now nor current_now and voltage_now",
+        ),
+        Some(b) if b.draining => line("battery", Said::Measured, "draw, while on it"),
+        Some(_) => line(
+            "battery",
+            Said::Measured,
+            "on mains now: its draw is said once it is not",
+        ),
+    });
+
     out.push(match &cards.nvidia {
         Ok(0) => line("NVIDIA cards", Said::None, "its library sees none"),
         Ok(n) => line("NVIDIA cards", Said::Measured, format!("{n}")),

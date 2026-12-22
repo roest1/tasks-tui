@@ -1,6 +1,6 @@
-//! How hot the processor and the drives are, and how fast the processor runs,
-//! from the files the kernel's sensor drivers keep under `/sys`. None of them
-//! needs root.
+//! How hot the processor and the drives are, how fast the processor runs, and
+//! what the machine draws from its battery, from the files the kernel's drivers
+//! keep under `/sys`. None of them needs root.
 //!
 //! What a sensor is called differs from one maker to the next, and from one
 //! laptop to the next. A temperature that cannot be found is `None`, and so is
@@ -22,6 +22,19 @@ pub struct Heat {
     pub max_mhz: Option<f64>,
     /// Drives that report a temperature, by their kernel name.
     pub disks: Vec<Drive>,
+    /// `None` on a machine with no battery.
+    pub battery: Option<Battery>,
+}
+
+/// Every battery of the machine, as one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Battery {
+    /// Running on it, and not on mains.
+    pub draining: bool,
+    /// What the whole machine draws from it, in watts. Only while draining:
+    /// on mains it is what goes in, which is another thing.
+    pub watts: Option<f64>,
+    pub percent: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -131,7 +144,43 @@ pub fn read(sys: &Path) -> Heat {
     }
     heat.disks.sort_by(|a, b| a.name.cmp(&b.name));
     (heat.mhz, heat.max_mhz) = speed(&sys.join("devices/system/cpu"));
+    heat.battery = battery(&sys.join("class/power_supply"));
     heat
+}
+
+fn battery(supplies: &Path) -> Option<Battery> {
+    let mut found: Option<Battery> = None;
+    let (mut now, mut full) = (0.0, 0.0);
+    for e in fs::read_dir(supplies).ok()?.flatten() {
+        let dir = e.path();
+        // A mouse's battery is a battery too, and not what the machine runs on.
+        if word(&dir.join("type")).as_deref() != Some("Battery")
+            || word(&dir.join("scope")).as_deref() == Some("Device")
+        {
+            continue;
+        }
+        let number = |f: &str| word(&dir.join(f))?.parse::<f64>().ok();
+        let b = found.get_or_insert_with(Battery::default);
+        let draining = word(&dir.join("status")).as_deref() == Some("Discharging");
+        b.draining |= draining;
+        // Microwatts, or microamps at microvolts. Some drivers say the draw
+        // as a negative number.
+        let watts = number("power_now")
+            .or_else(|| Some(number("current_now")? * number("voltage_now")? / 1e6))
+            .map(|uw| uw.abs() / 1e6);
+        if let (true, Some(w)) = (draining, watts) {
+            b.watts = Some(b.watts.unwrap_or(0.0) + w);
+        }
+        if let (Some(n), Some(f)) = (
+            number("energy_now").or_else(|| number("charge_now")),
+            number("energy_full").or_else(|| number("charge_full")),
+        ) {
+            (now, full) = (now + n, full + f);
+        }
+    }
+    let mut b = found?;
+    b.percent = (full > 0.0).then(|| now / full * 100.0);
+    Some(b)
 }
 
 fn chips(hwmon: &Path) -> Vec<Chip> {
@@ -287,6 +336,40 @@ mod tests {
         );
         put(root.join("class/thermal/thermal_zone1/temp"), "66000");
         assert_eq!(read(&root).cpu, Some(66.0));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_battery_says_what_the_machine_draws_from_it() {
+        let root = sys("battery");
+        let supplies = root.join("class/power_supply");
+        let bat = supplies.join("BAT0");
+        put(bat.join("type"), "Battery");
+        put(bat.join("status"), "Discharging");
+        put(bat.join("power_now"), "12340000");
+        put(bat.join("energy_now"), "32000000");
+        put(bat.join("energy_full"), "50000000");
+        put(supplies.join("AC/type"), "Mains");
+        put(supplies.join("hidpp_battery_0/type"), "Battery");
+        put(supplies.join("hidpp_battery_0/scope"), "Device");
+        put(supplies.join("hidpp_battery_0/status"), "Discharging");
+        put(supplies.join("hidpp_battery_0/power_now"), "500000");
+        let b = read(&root).battery.unwrap();
+        assert!(b.draining);
+        assert!((b.watts.unwrap() - 12.34).abs() < 1e-9);
+        assert_eq!(b.percent, Some(64.0));
+
+        // On mains, what goes in is not what the machine draws.
+        put(bat.join("status"), "Charging");
+        let b = read(&root).battery.unwrap();
+        assert_eq!((b.draining, b.watts), (false, None));
+
+        // In amps and volts, and below zero.
+        fs::remove_file(bat.join("power_now")).unwrap();
+        put(bat.join("status"), "Discharging");
+        put(bat.join("current_now"), "-1000000");
+        put(bat.join("voltage_now"), "11500000");
+        assert_eq!(read(&root).battery.unwrap().watts, Some(11.5));
         fs::remove_dir_all(root).unwrap();
     }
 
