@@ -31,7 +31,23 @@ fn main() -> std::io::Result<()> {
             println!();
             println!("  j/k move \u{b7} h/l close/open, or across \u{b7} gg/G ends");
             println!("  enter open \u{b7} x end it, after asking \u{b7} s sort \u{b7} / filter \u{b7} ctrl-c quit");
+            println!();
+            println!("  tasks --check   every reading once: measured, or missing and why");
             Ok(())
+        }
+        Some("--check") => {
+            unsafe {
+                libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+            }
+            let cards = tasks::gpu::Cards::of_this_machine();
+            let s = tasks::collect::Machine::this().sample();
+            let found = tasks::check::Cards {
+                nvidia: cards.nvidia(),
+                amd: cards.amd(),
+            };
+            let (text, fine) = tasks::check::report(&tasks::check::lines(&s, &found));
+            print!("{text}");
+            std::process::exit(if fine { 0 } else { 1 });
         }
         Some(other) => {
             eprintln!("tasks: no such option: {other} (see tasks --help)");

@@ -75,10 +75,7 @@ own processes without root. That page is in its paid tier.
 **Worth taking:**
 
 - **Suspend, resume, priority** as verbs next to ending. The same as 6.
-- **A self-test.** `--self-test` runs every reading once and exits non-zero on a failure. For us,
-  `tasks --check` could print each reading as measured or missing and why (no `psi=1`, no
-  NVML, someone else's `/proc/<pid>/io`). Someone with a dash on their screen can then find out
-  why without reading code. CI can run it too.
+- **A self-test.** Built as `tasks --check`.
 - **A one-shot print** (`--snapshot` in the rebuild). It is useful over ssh and in scripts. For
   bug reports it should leave command lines and folders out unless asked. TMOG's issue tracker
   asks reporters to strip "usernames, addresses, process arguments, file paths, network

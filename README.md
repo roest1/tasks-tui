@@ -43,6 +43,8 @@ cargo install --locked --git https://github.com/roest1/tasks-tui
 
 `hjkl` moves, `enter` opens, `x` ends what the cursor is on after asking how, `s` changes the sort, `/` searches, `ctrl-c` quits.
 
+A dash means not measured. `tasks --check` says why: it reads everything once and prints each reading as measured, partly, missing or none here, with the reason, and nothing about any one process, so it can go in a bug report. It exits 1 if anything that could be measured was not.
+
 `/` looks inside closed apps too, by name, folder, command line or pid: `/train`, `/folder:tides`, `/pid:2031`, `/python -claude`. `esc` closes them again, except around what you found.
 
 The list sorts itself every two seconds, and a row that gained is seen passing the others. The cursor keeps its line meanwhile, and goes along only with what you have opened.

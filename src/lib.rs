@@ -1,4 +1,5 @@
 pub mod apps;
+pub mod check;
 pub mod collect;
 pub mod draw;
 pub mod end;
