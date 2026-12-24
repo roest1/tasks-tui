@@ -12,11 +12,24 @@ manager to other tools. The verdict stays the top line. What changes is that the
 parts get panes of their own. [tmog.md](tmog.md) has what TMOG shows, page by page, and what
 of it is here.
 
-Proposed, none of it built, and none of it needing root:
+First, a fault TMOG shares: **a card's load has to count its video engines.** `gpu.rs` takes
+a card's load from one figure and a program's from the busiest of three, so a card whose
+encoder is full reads as 3% busy with a program at 99% on it ([tmog.md](tmog.md), "A card").
+NVML gives the encoder's and the decoder's load for the card as it does for a process.
+
+Then these, none of them built, and none needing root:
 
 1. **Each drive:** active time (the share of a second it had a request in flight), average
-   response time, read and write rates apart, totals since boot, model, capacity. From
-   `/sys/block/<drive>/stat`. Disk pressure says somebody waits; this says on which drive.
+   response time, read and write rates apart, totals since boot, model, capacity, and how
+   full each filesystem on it is. From `/sys/block/<drive>/stat`. Disk pressure says somebody
+   waits; this says on which drive.
+
+   **Its health** is the one reading that is not a file: nothing in `/sys` gives it without
+   root. udisks2 gives anyone an NVMe drive's critical warnings and hours powered on over the
+   system bus (`busctl --system introspect`, udisks2 on Fedora 45, 2026-12-23; a SATA drive's
+   was not checked). It is asked through `busctl` about once a minute, as `end.rs` asks
+   `systemctl`, and is a dash where udisks2 does not run. A failing drive is an answer to
+   what is slow, which is why it is worth a second kind of source.
 2. **Each network adapter:** rate each way, totals, link speed, addresses, and for Wi-Fi the
    network and its signal. From `/sys/class/net/<adapter>/statistics`. Only adapters that are
    hardware: TMOG adds the link speeds of virtual ones in.
@@ -28,26 +41,17 @@ Proposed, none of it built, and none of it needing root:
 6. **Every sensor** with its lowest and highest since `tasks` started: temperatures, fans,
    voltages, a card's power. The battery's charge, cycle count and condition.
 7. **What the machine is,** once: processor, cores, caches, memory, kernel, whether it is a
-   virtual machine. With the one-shot print below it is one command.
+   virtual machine, and whether the kernel is tainted (`/proc/sys/kernel/tainted`). With the
+   one-shot print below it is one command.
+8. **What an app listens on:** port, protocol, and whether it is open to this machine alone
+   or to the network, in the app's pane. The kernel's socket listing gives every socket's
+   control group to anyone (`ss -ltun --cgroup`, kernel 7.3, 2026-12-23), and a group is an
+   app here. Which process it is can be told for your own only, from `/proc/<pid>/fd`. It is
+   asked over a netlink socket, not read from a file. Listening sockets only: what an app
+   talks to is under "Left out on purpose". TMOG charges for this page, and lists by process.
 
 **A part of the machine is a row, as a card is,** with its numbers in the columns and the rest
 in its pane. A second screen of tabs would put the verdict out of sight while reading a drive.
-
-**Open, not decided:**
-
-- **Drive health.** TMOG asks udisks2 over the system bus. `tasks` reads files only, and
-  nothing in `/sys` gives it without root. udisks2 gives anyone an NVMe drive's critical
-  warnings, hours powered on and temperature, with when it last read them (`busctl --system
-  introspect`, udisks2 on Fedora 45, 2026-12-23).
-- **Who listens on which port.** Which process it is can be told without root for your own
-  processes only. Which control group it is can be told for every socket: the kernel's
-  socket listing gives each one's group to anyone (`ss -ltun --cgroup`, kernel 7.3,
-  2026-12-23), and a group is an app here. It is a netlink socket, not a file. TMOG charges
-  for this page, and lists by process.
-- **Startup apps and users.** `tasks` or [`services`](https://github.com/roest1/services-tui),
-  or neither.
-- **Installed apps, disk space, kernel modules, benchmarks.** `dnf`, `du` and `lsmod` have
-  them. A stand-in for all of TMOG would need each as a program of its own.
 
 Recording comes after these, if rewind shows it is wanted.
 
@@ -73,6 +77,10 @@ Recording comes after these, if rewind shows it is wanted.
   for everyone else.
 - **Energy per process.** Nothing measures it; powertop estimates it from CPU time. An
   estimate would sit on the screen looking like a measurement.
+- **Installed apps, a scan of disk space, kernel modules, benchmarks.** TMOG has a page for
+  each. None is about what is running, so none is here. They are wanted all the same, in
+  another program (decided 2026-12-23). What stays is in 1 and 7 above: how full a filesystem
+  is, and whether the kernel is tainted.
 
 ## From TMOG
 
@@ -100,9 +108,6 @@ nothing it shows is out of reach here for that reason.
 - **A signal by name, and which CPUs a process may run on,** beside the four things `x` does.
 - **For a process of your own: its environment and its open files,** from `/proc/<pid>/environ`
   and `/proc/<pid>/fd`.
-- **A card's load counts its video engines.** TMOG calls a card 2% busy while its encoder is
-  full, and so does `gpu.rs` ([tmog.md](tmog.md), "A card"). NVML gives the encoder's and the
-  decoder's load for the card as it does for a process.
 
 **Not taking:**
 
@@ -110,6 +115,12 @@ nothing it shows is out of reach here for that reason.
 - 60 frames a second, themes, video, detachable windows: they are about a window, not a terminal.
 - A Services page. Control groups already put services in the list as apps, and starting and
   stopping them is [`services`](https://github.com/roest1/services-tui).
+- A Startup apps page. Turning what starts on and off is
+  [`services`](https://github.com/roest1/services-tui)' job. On GNOME the desktop's autostart
+  entries are not systemd units (Fedora 45, 2026-12-23: 17 entries and no unit for any), so
+  it would have to read the entries themselves.
+- A Users page. It is one row on a machine with one user. Whose a process is goes in its
+  pane (3 above).
 - A process tree from `systemd` down. The list is apps, then programs, then processes.
 
 **His videos, still to read.** He wrote the original Windows Task Manager, so how he thinks

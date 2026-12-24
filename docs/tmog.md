@@ -30,9 +30,9 @@ with two kinds of core, an NVIDIA card, no battery), captured and not driven.
 - **Logged:** `TMOG_NETWORK_LOG=FILE` makes it write every request it sends.
 - **Not decompiled.** The program was run and its own text was read. Its code was not, so
   nothing here says how it computes anything beyond what it prints on screen.
-- **The paid pages were not unlocked, and will not be** (decided 2026-12-23). Each draws
-  made-up sample data under the word SAMPLE, so its columns are known and how well it works
-  on a real machine is not.
+- **The paid pages were not unlocked, and will not be:** seeing them on real data is not
+  worth the price of a licence (decided 2026-12-23). Each draws made-up sample data under the
+  word SAMPLE, so its columns are known and how well it works on a real machine is not.
 - **The pictures are not in this repo.** They hold a real process list.
 - **Read by somebody else, earlier:** the notes of
   [evildojo-tmog](https://github.com/mikedesu/evildojo-tmog) (`docs/RECON.md`, MIT), a rebuild
