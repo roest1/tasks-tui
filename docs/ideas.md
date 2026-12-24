@@ -12,12 +12,7 @@ manager to other tools. The verdict stays the top line. What changes is that the
 parts get panes of their own. [tmog.md](tmog.md) has what TMOG shows, page by page, and what
 of it is here.
 
-First, a fault TMOG shares: **a card's load has to count its video engines.** `gpu.rs` takes
-a card's load from one figure and a program's from the busiest of three, so a card whose
-encoder is full reads as 3% busy with a program at 99% on it ([tmog.md](tmog.md), "A card").
-NVML gives the encoder's and the decoder's load for the card as it does for a process.
-
-Then these, none of them built, and none needing root:
+Proposed, none of it built, and none of it needing root:
 
 1. **Each drive:** active time (the share of a second it had a request in flight), average
    response time, read and write rates apart, totals since boot, model, capacity, and how

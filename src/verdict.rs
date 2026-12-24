@@ -66,6 +66,8 @@ pub enum Verdict {
     Gpu {
         card: String,
         percent: f64,
+        /// What it is busy with, where that is not drawing or computing.
+        doing: Option<&'static str>,
         most: Option<String>,
         /// Nothing waits for anything else, as far as was measured.
         known: bool,
@@ -106,6 +108,7 @@ fn full_card(new: &Sample, apps: &[App], known: bool) -> Option<Verdict> {
     Some(Verdict::Gpu {
         card: card.name.clone(),
         percent: load(card),
+        doing: card.engine.doing(),
         most: top(programs.map(|(a, p)| (within(a, &busiest(p, load_of)), on_it(p)))),
         known,
     })
@@ -232,6 +235,7 @@ impl Verdict {
             Verdict::Gpu {
                 card,
                 percent,
+                doing,
                 most,
                 known,
             } => {
@@ -241,6 +245,9 @@ impl Verdict {
                     ""
                 };
                 let mut s = format!("{but}{card} is {percent:.0}% busy");
+                if let Some(doing) = doing {
+                    s += &format!(" {doing}");
+                }
                 if let Some(most) = most {
                     s += &format!(" \u{b7} using most: {most}");
                 }
@@ -415,6 +422,14 @@ mod tests {
         assert_eq!(say(None, 97.0), full);
         assert!(say(wait(1.0), 50.0).starts_with("Not slow"));
         assert!(say(wait(40.0), 97.0).starts_with("Slow: waiting for CPU"));
+        let encoding = Verdict::Gpu {
+            card: "Card".into(),
+            percent: 100.0,
+            doing: crate::gpu::Engine::Encode.doing(),
+            most: None,
+            known: false,
+        };
+        assert_eq!(encoding.line(), "Card is 100% busy encoding video");
     }
 
     #[test]

@@ -190,8 +190,8 @@ In `tasks`: nothing.
   the encoding program at 99.0% of the card.
 
 In `tasks`: load, memory, temperature, power, load over time and the programs on the card.
-No clock, no video engines. The same card would read the same way here: `gpu.rs` takes a
-card's load from the one figure and a program's from the busiest of three.
+An NVIDIA card's load is its busiest engine's, and says "encoding video" or "decoding video"
+where that is the one. No clock, and no figure for each engine apart.
 
 ### Energy
 
@@ -431,8 +431,7 @@ Seen on the same machine, in the same hour:
 - **It added every adapter's link speed together,** virtual ones included, and showed
   70 Gb/s for a laptop on Wi-Fi. `Machine::not_drives` exists for the same mistake with disks.
 - **Its Thermals page is one number,** with no limit to compare it with.
-
-And one place where both say too little: a card with only its encoder busy (see "A card").
+- **A card with only its encoder busy reads as idle** (see "A card").
 
 ## Not seen
 
