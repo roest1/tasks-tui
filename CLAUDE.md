@@ -1,6 +1,7 @@
 # CLAUDE.md — tasks-tui
 
-`tasks`: what is slow right now, and every program by its app. Built on
+`tasks`: a task manager for a terminal, after TMOG (the README's "TMOG" says what that
+means): what is slow right now, and every program by its app. Built on
 [roest1/tui-core](https://github.com/roest1/tui-core). **This repo is public:** no real
 process list goes in it, in a picture, a test or an issue. They hold client names, paths and
 hostnames.
