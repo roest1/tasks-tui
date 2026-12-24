@@ -36,9 +36,14 @@ in its pane. A second screen of tabs would put the verdict out of sight while re
 **Open, not decided:**
 
 - **Drive health.** TMOG asks udisks2 over the system bus. `tasks` reads files only, and
-  nothing in `/sys` gives it without root.
-- **Who listens on which port.** Without root it is your own processes only (see "Left out on
-  purpose"). TMOG charges for this page.
+  nothing in `/sys` gives it without root. udisks2 gives anyone an NVMe drive's critical
+  warnings, hours powered on and temperature, with when it last read them (`busctl --system
+  introspect`, udisks2 on Fedora 45, 2026-12-23).
+- **Who listens on which port.** Which process it is can be told without root for your own
+  processes only. Which control group it is can be told for every socket: the kernel's
+  socket listing gives each one's group to anyone (`ss -ltun --cgroup`, kernel 7.3,
+  2026-12-23), and a group is an app here. It is a netlink socket, not a file. TMOG charges
+  for this page, and lists by process.
 - **Startup apps and users.** `tasks` or [`services`](https://github.com/roest1/services-tui),
   or neither.
 - **Installed apps, disk space, kernel modules, benchmarks.** `dnf`, `du` and `lsmod` have
@@ -95,6 +100,9 @@ nothing it shows is out of reach here for that reason.
 - **A signal by name, and which CPUs a process may run on,** beside the four things `x` does.
 - **For a process of your own: its environment and its open files,** from `/proc/<pid>/environ`
   and `/proc/<pid>/fd`.
+- **A card's load counts its video engines.** TMOG calls a card 2% busy while its encoder is
+  full, and so does `gpu.rs` ([tmog.md](tmog.md), "A card"). NVML gives the encoder's and the
+  decoder's load for the card as it does for a process.
 
 **Not taking:**
 
