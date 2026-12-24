@@ -6,11 +6,13 @@ this repo.
 
 ## In order
 
-`tasks` is meant to stand in for TMOG on a Linux machine, in a terminal (decided 2026-12-23).
-Until then it answered one question, what is slow right now, and left the rest of a task
-manager to other tools. The verdict stays the top line. What changes is that the machine's
-parts get panes of their own. [tmog.md](tmog.md) has what TMOG shows, page by page, and what
-of it is here.
+`tasks` is a task manager for a terminal, after TMOG (decided 2026-12-23; the README's "TMOG"
+says what that means). The aim is everything TMOG shows, on Fedora and RHEL, across this
+program and [`services`](https://github.com/roest1/services-tui). Until then `tasks` answered
+one question, what is slow right now, and left the rest of a task manager to other tools.
+The verdict stays the top line. What changes is that the machine's parts get panes of their
+own. [tmog.md](tmog.md) has what TMOG shows, page by page, and what of it is here.
+"Where each of TMOG's pages lands" below has the whole of it in one table.
 
 Proposed, none of it built, and none of it needing root:
 
@@ -44,11 +46,71 @@ Proposed, none of it built, and none of it needing root:
    app here. Which process it is can be told for your own only, from `/proc/<pid>/fd`. It is
    asked over a netlink socket, not read from a file. Listening sockets only: what an app
    talks to is under "Left out on purpose". TMOG charges for this page, and lists by process.
+9. **Readings twice a second, on a thread of their own.** A reading takes about 70 ms on the
+   thread that draws, and comes every two seconds. A stall shorter than that is averaged
+   away twice: by the gap between readings, and by the kernel's ten-second average, which is
+   what the verdict reads. `/proc/pressure/*` also has `total=`, microseconds waited since
+   boot, and the difference between two readings is how long something waited in between,
+   to the microsecond. That and the machine's own totals cost little, so they can be read
+   twice a second, and the top line can say "stalled 300 ms in the last second". The process
+   table stays at two seconds: twice a second it would be 14% of a CPU. TMOG reads all of it
+   twice a second, at 42 ms a reading on the same laptop ([tmog.md](tmog.md)). The list
+   still sorts every two seconds, so rows do not jump more than they do.
+10. **What a program writes, a second.** `/proc/<pid>/io` has `wchar`: every byte the process
+    wrote to anything, a file, a pipe, a socket or its terminal. Among the programs in a
+    terminal it says which one is making the terminal work, which CPU does not: the terminal
+    is busy drawing what another program prints. It is a clue and not proof, since a file
+    counts the same as the screen, and it is there for your own processes only. `collect.rs`
+    reads that file already, for disk.
+11. **More of a card:** its fan, the clocks of its processor and its memory, how fast its link
+    to the machine is, and the load of each engine apart, where there is the busiest alone.
+    NVML has each. An AMD card's clock and link speed are in `/sys` beside what is read now.
+12. **More of a process:** the most memory it has held (`VmHWM`), how many files it has open,
+    and for one of your own what it is doing now: the system call it is in
+    (`/proc/<pid>/syscall`), which is the first thing to ask of one marked `stuck`. A sample
+    of its stack is `eu-stack`'s, where elfutils is installed. Kernel stacks are root's.
+13. **Following one process:** a row that stays on the screen while the list sorts around it,
+    with its numbers over time in the pane.
+14. **A small view,** as TMOG's Popout is: the top line, a meter each for CPU, memory, disk
+    and a card, and the five programs using the most, in a few lines for a split pane.
 
 **A part of the machine is a row, as a card is,** with its numbers in the columns and the rest
 in its pane. A second screen of tabs would put the verdict out of sight while reading a drive.
 
 Recording comes after these, if rewind shows it is wanted.
+
+## Where each of TMOG's pages lands
+
+The numbers are the ones under "In order".
+
+| TMOG | Here |
+| --- | --- |
+| Summary | the top line and the machine's pane, then 9 and 14 |
+| Performance | 1, 2, 4, 5, 6 and 11 |
+| Processes | 3, 10, 12, 13 and "Worth taking" below |
+| System Info | 7, and `tasks --check` for its Capabilities |
+| Services, Startup apps | [`services`](https://github.com/roest1/services-tui) |
+| Users | no page: a process's pane says whose it is (3) |
+| Power & Freq | 6 |
+| Flight Recorder | "Recording" below |
+| Connections | 8 for what listens; what an app talks to is left out |
+| Installed Apps, Drivers, Disk Space, Benchmarks | another program, not decided which; `services` may take some |
+| Remote connections | a page for a phone, as another program |
+| Popout | 14 |
+| Meters in the notification area, disk lights, screensaver, video recording | not taken: they are about a desktop |
+
+## To check, and to mend
+
+- **An AMD card whose encoder is busy.** A program's load there is its busiest engine's and
+  the card's is `gpu_busy_percent`, so what an NVIDIA card had wrong (`gpu::busiest`) may be
+  wrong there too. Not looked at.
+- **A SATA drive's health** from udisks2 (1 above). Only an NVMe drive's was read.
+- **`shots/check` where something else writes into the folder.** It compares the whole of
+  `shots/golden`, so a file that is not a shot fails it, and `--update` deletes the folder
+  first. A sandbox that keeps files of its own in every folder did both. It should look at
+  `*.txt` and nothing else.
+- **`end::tests::the_kernel_is_asked_whose_a_process_is` takes process 1 for somebody
+  else's.** In a sandbox with process numbers of its own it is yours, and the test fails.
 
 ## Recording (later, and never on by itself)
 
@@ -74,8 +136,11 @@ Recording comes after these, if rewind shows it is wanted.
   estimate would sit on the screen looking like a measurement.
 - **Installed apps, a scan of disk space, kernel modules, benchmarks.** TMOG has a page for
   each. None is about what is running, so none is here. They are wanted all the same, in
-  another program (decided 2026-12-23). What stays is in 1 and 7 above: how full a filesystem
-  is, and whether the kernel is tainted.
+  another program (decided 2026-12-23), and `services` may take some of them. What stays is
+  in 1 and 7 above: how full a filesystem is, and whether the kernel is tainted.
+- **A view from a phone.** TMOG has an iPhone app for its Summary and Performance pages. A
+  terminal does not reach a phone. `collect.rs` knows nothing of a terminal so that a page
+  can read a machine through it, and that page is another program.
 
 ## From TMOG
 
