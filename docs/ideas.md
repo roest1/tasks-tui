@@ -73,6 +73,42 @@ Proposed, none of it built, and none of it needing root:
     with its numbers over time in the pane.
 14. **A small view,** as TMOG's Popout is: the top line, a meter each for CPU, memory, disk
     and a card, and the five programs using the most, in a few lines for a split pane.
+15. **Who is on the machine:** a row for each user signed in, which opens into that user's
+    sessions. A session says where it came from (this machine's own screen and keyboard, or
+    the address of the machine it came in from), what signed it in, since when, and whether it
+    is the one in front. logind has each of these for anyone to read (`loginctl`, systemd 262
+    on Fedora 45, 2026-12-24), and is asked as `end.rs` asks `systemctl`. The user's CPU,
+    memory and number of processes are their control group's, `user-<uid>.slice`.
+
+    This was left out on 2026-12-23 as one row on a machine with one user. It is taken
+    (2026-12-24) because one user still has more than one way in: the desk, and each SSH
+    connection from another machine.
+
+    A list of logind's sessions as they come is wrong in five ways, and TMOG 1.1.1 shows the
+    first two ([tmog.md](tmog.md), "Users"):
+
+    - **A user's own `systemd --user` is a session,** of class `manager`. Nobody signed in to
+      it, so it is no row.
+    - **A desktop's programs are not in its session.** On GNOME the session's own group held
+      3 processes and the user's manager, which belongs to no session, 145 (Fedora 45,
+      2026-12-24). So the count is the user's. A session gets one of its own only where it
+      holds its programs, as an SSH session and a text console do.
+    - **A remote session is not always `sshd`'s.** One over Tailscale SSH was signed in by
+      `tailscaled` (2026-12-24). Whether it is remote is logind's `Remote`, never the name of
+      what signed it in.
+    - **A session somebody left stays** while one of its programs runs, a `tmux` for one, in
+      the state `closing`. It reads "left, 2 still running", not as somebody there. Not
+      checked here.
+    - **`su` and `sudo` start no session.** Who signed in is `/proc/<pid>/loginuid`, which
+      anyone may read of any process, so the pane of a root shell reached through `sudo` can
+      say whose it is.
+
+    Ending one of your own sessions (`loginctl terminate-session`) goes beside `x`, with the
+    same confirming. Not checked that logind lets a user do it without a password. Sending a
+    user a message, switching user and managing accounts are not taken: they are a desktop's.
+
+    Not decided: whether a user is a row beside the cards and drives, or a way to group the
+    list.
 
 **A part of the machine is a row, as a card is,** with its numbers in the columns and the rest
 in its pane. A second screen of tabs would put the verdict out of sight while reading a drive.
@@ -90,7 +126,7 @@ The numbers are the ones under "In order".
 | Processes | 3, 10, 12, 13 and "Worth taking" below |
 | System Info | 7, and `tasks --check` for its Capabilities |
 | Services, Startup apps | [`services`](https://github.com/roest1/services-tui) |
-| Users | no page: a process's pane says whose it is (3) |
+| Users | 15 |
 | Power & Freq | 6 |
 | Flight Recorder | "Recording" below |
 | Connections | 8 for what listens; what an app talks to is left out |
@@ -179,8 +215,6 @@ nothing it shows is out of reach here for that reason.
   [`services`](https://github.com/roest1/services-tui)' job. On GNOME the desktop's autostart
   entries are not systemd units (Fedora 45, 2026-12-23: 17 entries and no unit for any), so
   it would have to read the entries themselves.
-- A Users page. It is one row on a machine with one user. Whose a process is goes in its
-  pane (3 above).
 - A process tree from `systemd` down. The list is apps, then programs, then processes.
 
 **His videos, still to read.** He wrote the original Windows Task Manager, so how he thinks
