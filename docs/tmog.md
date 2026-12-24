@@ -13,7 +13,9 @@ Seven of its pages are free and seven are paid ("Pro").
 Everything here is an observation of somebody else's program, and goes stale when it changes.
 All of it is TMOG 1.1.1, the x86_64 AppImage from tmog.org, on 2026-12-23, on a Fedora 45
 laptop (AMD processor with its own Radeon graphics, one NVMe drive, Wi-Fi, a battery), run
-without root. The file's SHA-256 matched the one tmog.org publishes for it.
+without root. The file's SHA-256 matched the one tmog.org publishes for it. A line that says
+"on the desktop" is the same file on the same day on a Fedora 45 desktop (Intel processor
+with two kinds of core, an NVIDIA card, no battery), captured and not driven.
 
 - **Captured:** the program draws a page to a file by itself with `--capture=FILE --page=NAME`
   (see "Options its manual does not list"). A capture is taken as the window opens, so its
@@ -28,8 +30,9 @@ without root. The file's SHA-256 matched the one tmog.org publishes for it.
 - **Logged:** `TMOG_NETWORK_LOG=FILE` makes it write every request it sends.
 - **Not decompiled.** The program was run and its own text was read. Its code was not, so
   nothing here says how it computes anything beyond what it prints on screen.
-- **The paid pages were not unlocked.** Each draws made-up sample data under the word SAMPLE,
-  so its columns are known and how well it works on a real machine is not.
+- **The paid pages were not unlocked, and will not be** (decided 2026-12-23). Each draws
+  made-up sample data under the word SAMPLE, so its columns are known and how well it works
+  on a real machine is not.
 - **The pictures are not in this repo.** They hold a real process list.
 - **Read by somebody else, earlier:** the notes of
   [evildojo-tmog](https://github.com/mikedesu/evildojo-tmog) (`docs/RECON.md`, MIT), a rebuild
@@ -131,6 +134,8 @@ then facts. Older history is drawn compressed, so a chart holds more time than i
 - Utilization, speed, processes, threads, up time.
 - Base speed, sockets, physical cores, logical processors, virtualization, virtual machine,
   frequency driver, governor.
+- On the desktop the charts of the two kinds of core are tinted apart, and System Info counts
+  them: 8 performance cores and 12 efficiency cores.
 
 In `tasks`: one total, one chart, speed now and at most.
 
@@ -173,19 +178,31 @@ In `tasks`: nothing.
 - Capacity, used, utilization, current clock, power draw, temperature.
 - Max clock, dedicated memory, shared memory, video encode, video decode, PCIe link,
   graphics API, physical location, driver version.
-- Fan speed, power limit, memory clock, a chart for each engine (text).
+- A chart for each engine (text).
 - Its load by process is measured for your own processes only, and it says so (text).
+- On the desktop, for the NVIDIA card: all of the above but shared memory and graphics API,
+  which read "Unavailable", and fan speed, power limit, memory clock and maximum memory
+  clock as well.
+- **A card whose video encoder is full reads as idle.** With one program encoding video and
+  nothing else on the card, the driver's own tool gave 3% for the card and 100% for its
+  encoder. TMOG's large number and its meter said 2.0%. "Video encode: 100.0%" was one of
+  twelve small facts under them. Its Summary had the card at 3% and, in the list beside it,
+  the encoding program at 99.0% of the card.
 
 In `tasks`: load, memory, temperature, power, load over time and the programs on the card.
-No clock, no video engines.
+No clock, no video engines. The same card would read the same way here: `gpu.rs` takes a
+card's load from the one figure and a program's from the busiest of three.
 
 ### Energy
 
 - A chart of watts.
 - Power, power source, battery charge.
 - Charging, cycle count, condition.
-- Time remaining, low-power mode, and "Power access restricted" where the only source is the
-  root-only counter (text).
+- Time remaining, low-power mode (text).
+- On the desktop, with no battery: "Power access restricted" in the list, "Access denied" in
+  place of the number, and the file that was refused. The card's watts, which it has, are not offered here. A
+  wireless mouse's battery is in `/sys/class/power_supply` and was not taken for the
+  machine's. System Info has no Power table.
 
 In `tasks`: what the machine draws on battery, and how much is left.
 
@@ -387,7 +404,7 @@ Its manual has `--reset-settings`, `--self-test`, `--screensaver` and
 | `--capture=FILE` | Draws the window to a PNG and exits. Works with `QT_QPA_PLATFORM=offscreen`, so with no display. |
 | `--page=NAME` | Opens on a page: `summary`, `performance`, `processes`, `system-info`, `startup`, `users`, `services`, `power-and-freq`, `flight-recorder`, `connections`, `installed-apps`, `drivers`, `disk-space`, `benchmarks`, `settings`. Without `--capture` it opens and exits. |
 | `--device=NAME` | With the Performance page: `cpu`, `memory`, `disk`, `network`, `gpu`, `npu`, `energy`, `thermals`. One the machine lacks falls back to CPU. |
-| `--system-info-category=NAME` | With System Info: `hardware-overview`, `processor`, `memory`, `graphics`, `storage`, `power`, `operating-system`, `providers`, `capabilities`, `snapshot`. |
+| `--system-info-category=NAME` | With System Info: `hardware-overview`, `processor`, `memory`, `graphics`, `storage`, `power`, `operating-system`, `providers`, `capabilities`, `snapshot`. One the machine lacks falls back to the first. |
 | `--window-size=NAME` | `normal`, `narrow` or `wide`. |
 | `--smoke` | Starts and exits 0, printing nothing. |
 | `--record`, `--popout-skin=`, `--language`, `--system-color-scheme=`, `--system-contrast=` | Named in the binary and not tried. |
@@ -415,9 +432,12 @@ Seen on the same machine, in the same hour:
   70 Gb/s for a laptop on Wi-Fi. `Machine::not_drives` exists for the same mistake with disks.
 - **Its Thermals page is one number,** with no limit to compare it with.
 
+And one place where both say too little: a card with only its encoder busy (see "A card").
+
 ## Not seen
 
-- A Wi-Fi adapter's own page, a processor with two kinds of core, an NVIDIA card, a machine
-  with no battery, and a run as root.
+- A Wi-Fi adapter's own page, and a run as root.
+- On the desktop: anything that takes a click, so the "Efficiency vs Performance" view, a
+  card's chart for each engine, and the pane for a program on the card.
 - Any paid page with real data, a recording, an exported text file, a process sample.
 - A chart after more than a minute.
