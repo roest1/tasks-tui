@@ -1,6 +1,8 @@
 # tasks-tui
 
-`tasks`: what is slow on this Linux machine right now, and every program by the app it belongs to. A terminal UI, no root.
+`tasks`: a task manager for a Linux machine, in a terminal. What is slow right now, and every program by the app it belongs to. No root.
+
+It follows [TMOG](https://tmog.org), the task manager by Dave Plummer, who wrote the original Windows Task Manager. [What that means](#tmog) is below.
 
 ![tasks on a made-up machine: the verdict on top, WezTerm opened into the programs running in it](docs/media/app.png)
 
@@ -26,6 +28,17 @@
 ![A card: its load over the last minutes and the programs on it](docs/media/card.png)
 
 ![A program opened into its processes, with one selected](docs/media/process.png)
+
+## TMOG
+
+[TMOG](https://tmog.org) is Dave Plummer's task manager for macOS, Windows and Linux. He wrote the original Windows Task Manager, and what he thinks a task manager should show is taken on trust here. TMOG is a window. `tasks` is for someone who wants the same answers without leaving a terminal, on the machine in front of them or over ssh.
+
+- **The aim is everything TMOG shows about a machine,** read the way it reads it: from the files the kernel keeps and from the system's services over D-Bus, with no root and no eBPF. [docs/tmog.md](docs/tmog.md) goes through TMOG page by page and says what of each is here. [docs/ideas.md](docs/ideas.md) has what comes next.
+- **Not all of it in one program.** Starting and stopping what runs is [`services`](https://github.com/roest1/services-tui), and some of TMOG's pages are about what is installed and not what is running. [docs/ideas.md](docs/ideas.md) says where each page lands.
+- **Made for Fedora and RHEL,** the two it is run on. TMOG covers three operating systems and many kinds of Linux, and two kinds of one leave less to get wrong.
+- **How it looks is its own.** It is drawn in characters, for a terminal, and nothing of TMOG's window is copied.
+- **It is not TMOG and has none of its code.** TMOG's source is private. What is known of it here comes from running it and reading what it puts on the screen. For a window, or for macOS or Windows, use TMOG.
+- **Where it can say more, it does:** who is kept waiting and for how long, programs by the app they belong to and not by what started them, and what the kernel ended for want of memory.
 
 ## What it cannot say
 
