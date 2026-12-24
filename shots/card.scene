@@ -1,0 +1,6 @@
+# A card whose busiest engine is not the one that draws says which it is.
+size 130 34
+run tasks-world
+wait lighthouse
+keys jj
+shot 20-card-encoding

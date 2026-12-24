@@ -73,6 +73,9 @@ hostnames.
   the top speed. Neither is said where the limit or the speed is not known:
   `k10temp` gives no limit for many AMD processors, and a number of our own would be a guess.
 - **NVML is loaded, never linked.** One build has to run on a machine with no NVIDIA card.
+- **A card is as busy as its busiest engine** (`gpu::busiest`), as a program on it is, and
+  the screen says which where it is not the one that draws. NVML's figure for a card leaves
+  the video engines out: 3% with its encoder at 100%, beside a program at 99% of it.
 - **An idle NVIDIA card has no samples for its processes.** Their load is 0 when the card's is
   0, and not measured otherwise.
 - **Charts are characters, not pictures,** so they show over ssh and in any terminal. A meter

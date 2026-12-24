@@ -17,8 +17,11 @@ use std::time::Instant;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Gpu {
     pub name: String,
-    /// Percent of the time it was doing something.
+    /// Percent of the time its busiest engine was doing something, which is
+    /// how a program on it is counted too (`User::load`).
     pub load: Option<f64>,
+    /// The engine `load` is the load of.
+    pub engine: Engine,
     pub memory_used: Option<u64>,
     pub memory_total: Option<u64>,
     pub celsius: Option<f64>,
@@ -27,6 +30,48 @@ pub struct Gpu {
     pub users: Vec<User>,
     /// Only our own processes show in `users`. The card's totals are whole.
     pub ours_only: bool,
+}
+
+/// A part of a card that is busy or idle by itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Engine {
+    /// The one that draws and computes: what a card's load means anywhere else.
+    #[default]
+    Main,
+    Encode,
+    Decode,
+}
+
+impl Engine {
+    /// What a card is doing when this is its busiest engine. `None` for the
+    /// one a reader takes a card's load to be.
+    pub fn doing(self) -> Option<&'static str> {
+        match self {
+            Engine::Main => None,
+            Engine::Encode => Some("encoding video"),
+            Engine::Decode => Some("decoding video"),
+        }
+    }
+}
+
+/// A card's load from what NVML says of each engine, in percent.
+///
+/// NVML's figure for the card is the main engine's alone: with one program
+/// encoding video it was 3% while the encoder's was 100%, and the card read
+/// as idle beside a program at 99% of it. Not measured where the main figure
+/// is not: the others can only raise it. A tie goes to the main engine.
+fn busiest(main: Option<u32>, encode: Option<u32>, decode: Option<u32>) -> (Option<f64>, Engine) {
+    let Some(main) = main else {
+        return (None, Engine::Main);
+    };
+    let mut most = (main, Engine::Main);
+    for (load, engine) in [(encode, Engine::Encode), (decode, Engine::Decode)] {
+        // The same nonsense as for a process that has just ended, below.
+        if let Some(load) = load.filter(|l| *l <= 100 && *l > most.0) {
+            most = (load, engine);
+        }
+    }
+    (Some(most.0 as f64), most.1)
 }
 
 /// A process on a card.
@@ -116,7 +161,11 @@ fn number(cards: &mut [Gpu]) {
 
 fn nvidia(card: &Device, seen: &mut u64) -> Gpu {
     let name = card.name().unwrap_or_else(|_| "NVIDIA GPU".into());
-    let load = card.utilization_rates().ok().map(|u| u.gpu as f64);
+    let (load, engine) = busiest(
+        card.utilization_rates().ok().map(|u| u.gpu),
+        card.encoder_utilization().ok().map(|u| u.utilization),
+        card.decoder_utilization().ok().map(|u| u.utilization),
+    );
     let memory = card.memory_info().ok();
     let mut users: BTreeMap<i32, User> = BTreeMap::new();
     let running = [
@@ -150,6 +199,7 @@ fn nvidia(card: &Device, seen: &mut u64) -> Gpu {
     Gpu {
         name: short(&name),
         load,
+        engine,
         memory_used: memory.as_ref().map(|m| m.used),
         memory_total: memory.as_ref().map(|m| m.total),
         celsius: card
@@ -222,6 +272,7 @@ impl Amd {
         let mut card = Gpu {
             name: self.name.clone(),
             load: number("gpu_busy_percent").map(|n| n as f64),
+            engine: Engine::Main,
             // Graphics in the processor borrow the machine's memory (GTT), and
             // keep little of their own.
             memory_used: sum("mem_info_vram_used", "mem_info_gtt_used"),
@@ -332,7 +383,8 @@ fn word(path: &Path) -> Option<String> {
 
 /// The cards of a made-up machine, from a file shots/setup writes: a line
 /// `card|NAME|LOAD|USED|TOTAL|CELSIUS|WATTS|LIMIT`, and under it one
-/// `user|PID|LOAD|MEMORY` for each process. Memory is in MB.
+/// `user|PID|LOAD|MEMORY` for each process. Memory is in MB. A ninth field,
+/// `encode` or `decode`, says the load is that engine's.
 pub fn made_up(file: &Path) -> Vec<Gpu> {
     let mut out: Vec<Gpu> = Vec::new();
     for line in fs::read_to_string(file).unwrap_or_default().lines() {
@@ -348,6 +400,11 @@ pub fn made_up(file: &Path) -> Vec<Gpu> {
                 celsius: number(5),
                 watts: number(6),
                 watts_limit: number(7),
+                engine: match f.get(8).copied() {
+                    Some("encode") => Engine::Encode,
+                    Some("decode") => Engine::Decode,
+                    _ => Engine::Main,
+                },
                 ..Gpu::default()
             }),
             "user" => {
@@ -381,6 +438,30 @@ mod tests {
         assert_eq!(cards.map(|c| c.name), ["A #0", "B", "A #1"]);
         assert_eq!(short("NVIDIA GeForce RTX 4070 SUPER"), "RTX 4070 SUPER");
         assert_eq!(short("NVIDIA RTX 6000 Ada"), "RTX 6000 Ada");
+    }
+
+    #[test]
+    fn a_card_is_as_busy_as_its_busiest_engine() {
+        // What an RTX 4070 SUPER said with one program encoding video.
+        assert_eq!(
+            busiest(Some(3), Some(100), Some(0)),
+            (Some(100.0), Engine::Encode)
+        );
+        assert_eq!(
+            busiest(Some(5), Some(0), Some(40)),
+            (Some(40.0), Engine::Decode)
+        );
+        assert_eq!(
+            busiest(Some(50), Some(50), Some(20)),
+            (Some(50.0), Engine::Main)
+        );
+        // A card with no video engines, or a driver that will not say.
+        assert_eq!(busiest(Some(7), None, None), (Some(7.0), Engine::Main));
+        assert_eq!(
+            busiest(Some(7), Some(4_000_000), None),
+            (Some(7.0), Engine::Main)
+        );
+        assert_eq!(busiest(None, Some(100), Some(0)), (None, Engine::Main));
     }
 
     #[test]

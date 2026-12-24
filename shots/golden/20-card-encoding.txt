@@ -1,0 +1,34 @@
+● Slow: waiting for CPU 34% of the last 10 seconds · waiting most: WezTerm · using most: rustc, run by claude (WezTerm)
+   app                       cpu  wait memory   gpu │RTX 6000 Ada #1
+   lighthouse     whole …    97%        13.0G       │
+   RTX 6000 Ada #0                      40.3G   97% │load        ▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉ 12% encoding video
+ [ RTX 6000 Ada #1 ]                     9.0G   12% │memory      ▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉▉ 9.0G of 48.0G
+                                                    │temperature 49 °C
+   ▸ WezTerm                699%  672%   4.5G  106% │power       74 W of 300 W
+   ▸ Browser                 62%   52%   1.2G    1% │
+   ▸ desktop services        10%    8%   338M    2% │load over time
+   ▸ system services          3%    2%   231M     0 │
+   ▸ kernel                   1%     –      –     – │
+                                                    │
+                                                    │▁▅▄▃▁▁▄▃▂▁▄▃▂▁▅▄▂▁▅▄▃▁▁▄▃▂▁▄▃▂▁▅▄▂▁▅▄▃▁▁▄▃▂▁▄▃▂▁▅▄▂▁▅▄▃▁▁▄▃▄
+                                                    │last 2 min                                          peak 16%
+                                                    │
+                                                    │program                          gpu  memory
+                                                    │train.py · tides                  9%    7.7G
+                                                    │gnome-shell                       2%    410M
+                                                    │Browser                           1%    620M
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+                                                    │
+ enter open · s sort: cpu · [ back in time · / filter · < collapse · ctrl-c quit

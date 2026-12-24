@@ -1340,7 +1340,11 @@ impl Tasks {
         let mut out = vec![format!("{BOLD}{}{OFF}", g.name), String::new()];
         let cells = (cols as usize).saturating_sub(40).clamp(6, 30);
         let none = || format!("{DIM}not measured{OFF}");
-        let load = |n| format!("{} {n:.0}%", meter(n, cells, None));
+        let doing = g.engine.doing().map(|d| format!(" {DIM}{d}{OFF}"));
+        let load = |n| {
+            let bar = meter(n, cells, None);
+            format!("{bar} {n:.0}%{}", doing.unwrap_or_default())
+        };
         out.push(fact("load", &g.load.map_or_else(none, load)));
         let memory = match (g.memory_used, g.memory_total) {
             (Some(used), Some(total)) if total > 0 => {
