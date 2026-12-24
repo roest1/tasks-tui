@@ -317,6 +317,11 @@ In `tasks`: nothing.
   processes, CPU, memory.
 - **Right-click:** expand, disconnect, sign off, send message (a desktop notification),
   switch user account, manage user accounts, copy user name.
+- **A row is a login session, not a user.** One user at a GNOME desktop was two rows, both
+  under the user's name. The first was session 1, the user's own `systemd --user`, which
+  nobody signed in to: 0 processes, CPU and memory "Unavailable". The second was the desktop:
+  3 processes and 31.5 MB, on a machine running 665. A desktop's programs run under the
+  user's manager and not in the session, so neither row counted them.
 
 In `tasks`: nothing. `x` says when a process is another user's.
 
