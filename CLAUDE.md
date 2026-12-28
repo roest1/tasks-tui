@@ -22,6 +22,8 @@ hostnames.
 - `src/check.rs` — `tasks --check`: each reading, measured or not and why. It names no
   process, so what it prints can be pasted into an issue.
 - `src/end.rs` — the question `x` asks, and the sending.
+- `deps.conf`, `app/deps.sh` — what makes this a dotfiles plugin. A merge to `main` reaches
+  every machine that lists it at its next `make install`: this repo's CI is the only gate.
 - `shots/` — `setup` makes up a machine as two samples one second apart, which `tasks` reads
   when `TASKS_WORLD` is set. `check` compares every `*.scene` with `golden/`.
 

@@ -58,6 +58,14 @@ Needs Linux with cgroup v2 and a Rust toolchain.
 cargo install --locked --git https://github.com/roest1/tasks-tui
 ```
 
+It is also a plugin to [roest1/dotfiles](https://github.com/roest1/dotfiles). On each machine that has those, add this line to `~/.config/dotfiles/plugins`:
+
+```
+tasks-tui  https://github.com/roest1/tasks-tui.git
+```
+
+Then `make install` there, now and for every update. It builds the default branch as GitHub has it, whatever is checked out in the clone. To work on it, add the path of your clone at the end of the line.
+
 `hjkl` moves, `enter` opens, `x` ends what the cursor is on after asking how, `s` changes the sort, `/` searches, `ctrl-c` quits.
 
 A dash means not measured. `tasks --check` says why: it reads everything once and prints each reading as measured, partly, missing or none here, with the reason, and nothing about any one process, so it can go in a bug report. It exits 1 if anything that could be measured was not.
