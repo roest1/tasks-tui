@@ -766,7 +766,7 @@ fn heat_lines(h: &crate::heat::Heat) -> Vec<String> {
             (0, _) => format!("never {DIM}for heat since boot{OFF}"),
             (n, None) => format!("{n}\u{d7} {DIM}for heat since boot{OFF}"),
             (n, Some(all)) => format!(
-                "{n}\u{d7} {DIM}for heat since boot, {:.1} s in all{OFF}",
+                "{n}\u{d7} {DIM}for heat since boot, {:.1} s in those over{OFF}",
                 all.as_secs_f64()
             ),
         };
@@ -2241,7 +2241,7 @@ mod tests {
             "{pane}"
         );
         assert!(
-            pane.contains("slowed      6\u{d7} for heat since boot, 0.5 s in all"),
+            pane.contains("slowed      6\u{d7} for heat since boot, 0.5 s in those over"),
             "{pane}"
         );
         assert!(

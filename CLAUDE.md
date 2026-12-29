@@ -78,8 +78,10 @@ hostnames.
   `k10temp` gives no limit for many AMD processors, and a number of our own would be a guess.
 - **Slowing down for heat is the kernel's count, never worked out from a temperature**
   (`Heat::throttled`). It lasts milliseconds: 84 at the longest on a desktop that did it over 5,000
-  times in five days (2026-12-29). Every CPU keeps its own count of the one package, so the
-  most is taken and never the sum.
+  times in five days (2026-12-29). Every CPU keeps its own count of the one package, so one
+  CPU's is taken and never the sum: the one with the most time in it. The highest count has
+  repeats, one for each interrupt a CPU takes for its own core meanwhile (7,265 against 6,326 on
+  14 of that desktop's 28 CPUs), and the lowest may be 0 where one CPU is sent the package's interrupts.
 - **Fans are asked every ten seconds, not at each reading** (`collect::FANS`), and shown in rpm
   alone: a driver's top speed can be wrong. Dell's gave 2,800 as a fan's least and its most.
 - **NVML is loaded, never linked.** One build has to run on a machine with no NVIDIA card.

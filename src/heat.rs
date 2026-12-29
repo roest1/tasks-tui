@@ -76,21 +76,31 @@ impl Heat {
         matches!((self.cpu, self.cpu_limit), (Some(t), Some(l)) if t >= l - Self::NEAR)
     }
 
-    /// The most any CPU has counted. Each keeps its own count of the one
-    /// package, so a sum would count one slowing down once for every CPU.
+    /// What the CPU with the most time in it has counted. Each keeps its own
+    /// count of the one package, so a sum would count one slowing down once for
+    /// every CPU. The highest count is wrong too: a CPU counts the same one
+    /// again at each interrupt for its own core, and that ends its timer early.
+    /// The lowest may be 0, where only one CPU is sent the package's interrupts.
+    /// With no time to go by, it is the highest count.
     pub fn throttled(&self) -> Option<Throttled> {
         let all = self.throttled.iter().map(|t| t.1);
-        all.max_by_key(|t| t.times)
+        all.max_by_key(|t| (t.total, t.times))
     }
 
-    /// How many times more than in an earlier reading. It catches what lasts
-    /// some milliseconds, which a temperature read now and then does not.
+    /// How many times more it began to than in an earlier reading, by the CPU
+    /// whose time rose the most, for the reasons `throttled` gives. 0 while one
+    /// that began before that reading goes on. It catches what lasts some
+    /// milliseconds, which a temperature read now and then does not.
     pub fn throttled_since(&self, old: &Heat) -> u64 {
         let more = self.throttled.iter().filter_map(|(cpu, now)| {
             let (_, before) = old.throttled.iter().find(|t| t.0 == *cpu)?;
-            Some(now.times.saturating_sub(before.times))
+            let longer = now.total.unwrap_or_default();
+            let longer = longer.saturating_sub(before.total.unwrap_or_default());
+            Some((longer, now.times.saturating_sub(before.times)))
         });
-        more.max().unwrap_or(0)
+        // On a machine with two processors, the other's time may be what rose.
+        let began = more.filter(|(_, times)| *times > 0);
+        began.max().map_or(0, |(_, times)| times)
     }
 }
 
@@ -463,23 +473,43 @@ mod tests {
             put(dir.join("package_throttle_count"), times);
             put(dir.join("package_throttle_total_time_ms"), ms);
         };
-        count(0, "10", "500");
-        count(1, "40", "900");
+        // CPU 1 counted some of them again for its own core, and has less time.
+        // CPU 2 is sent no interrupt for the package.
+        count(0, "10", "900");
+        count(1, "40", "500");
+        count(2, "0", "0");
         let old = read(&root);
-        let most = Throttled {
-            times: 40,
+        let longest = Throttled {
+            times: 10,
             total: Some(Duration::from_millis(900)),
         };
-        assert_eq!(old.throttled(), Some(most));
+        assert_eq!(old.throttled(), Some(longest));
         assert_eq!(old.throttled_since(&old), 0);
 
-        // Not the CPU with the most, and not both added up.
-        count(0, "13", "510");
-        count(1, "42", "910");
+        // Neither the most any CPU counted, nor all added up.
+        count(0, "12", "960");
+        count(1, "45", "530");
         let new = read(&root);
-        assert_eq!(new.throttled_since(&old), 3);
+        assert_eq!(new.throttled_since(&old), 2);
+        // One that goes on has no time yet, and is news only as it begins.
+        count(0, "13", "960");
+        count(1, "46", "530");
+        let going_on = read(&root);
+        assert_eq!(going_on.throttled_since(&new), 1);
+        assert_eq!(read(&root).throttled_since(&going_on), 0);
         // With no count to compare with, nothing is known to have happened.
         assert_eq!(new.throttled_since(&Heat::default()), 0);
+
+        // A kernel that keeps no time.
+        for cpu in 0..3 {
+            let dir = root.join(format!("devices/system/cpu/cpu{cpu}/thermal_throttle"));
+            fs::remove_file(dir.join("package_throttle_total_time_ms")).unwrap();
+        }
+        let untimed = Throttled {
+            times: 46,
+            total: None,
+        };
+        assert_eq!(read(&root).throttled(), Some(untimed));
         fs::remove_dir_all(root).unwrap();
     }
 
