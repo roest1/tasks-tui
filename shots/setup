@@ -76,9 +76,9 @@ for turn in 0 1; do
 	# Killed for memory once, before tasks was started: not news, but said.
 	printf 'low 0\nhigh 0\nmax 0\noom 1\noom_kill 1\n' >"$g/system.slice/postgresql.service/memory.events"
 	echo "oom_kill 1" >"$p/vmstat"
-	# Sensors: the processor's package with its limit, and an NVMe drive.
+	# Sensors: the processor's package with its limit, an NVMe drive and two fans.
 	h=$world/$turn/sys/class/hwmon
-	mkdir -p "$h/hwmon2" "$h/hwmon4" "$world/$turn/sys/devices/nvme0"
+	mkdir -p "$h/hwmon2" "$h/hwmon4" "$h/hwmon5" "$world/$turn/sys/devices/nvme0"
 	echo coretemp >"$h/hwmon2/name"
 	echo "Package id 0" >"$h/hwmon2/temp1_label"
 	echo 88000 >"$h/hwmon2/temp1_input"
@@ -88,11 +88,21 @@ for turn in 0 1; do
 	echo 47850 >"$h/hwmon4/temp1_input"
 	echo 84850 >"$h/hwmon4/temp1_crit"
 	ln -sfn ../../../devices/nvme0 "$h/hwmon4/device"
+	echo dell_smm >"$h/hwmon5/name"
+	echo "Processor Fan" >"$h/hwmon5/fan1_label"
+	echo 2650 >"$h/hwmon5/fan1_input"
+	echo "Motherboard Fan" >"$h/hwmon5/fan2_label"
+	echo 720 >"$h/hwmon5/fan2_input"
 	for c in 0 1 2 3 4 5 6 7; do
 		f=$world/$turn/sys/devices/system/cpu/cpu$c/cpufreq
 		mkdir -p "$f"
 		echo 3800000 >"$f/scaling_cur_freq"
 		echo 5400000 >"$f/cpuinfo_max_freq"
+		# Slowed itself for heat before tasks was started: said, and not news.
+		f=$world/$turn/sys/devices/system/cpu/cpu$c/thermal_throttle
+		mkdir -p "$f"
+		echo 12 >"$f/package_throttle_count"
+		echo 840 >"$f/package_throttle_total_time_ms"
 	done
 done
 

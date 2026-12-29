@@ -211,8 +211,8 @@ In `tasks`: what the machine draws on battery, and how much is left.
 One temperature for the whole machine, and its chart. Its own Capabilities table calls
 thermal sensors "degraded" on this machine. A temperature for each sensor exists (text).
 
-In `tasks`: the processor's temperature against its limit, each drive's, each card's. No
-chart.
+In `tasks`: the processor's temperature against its limit, how often it slowed itself for
+heat, each fan's speed, each drive's temperature, each card's. No chart.
 
 ### NPU
 

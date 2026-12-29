@@ -197,6 +197,26 @@ pub fn lines(s: &Sample, cards: &Cards) -> Vec<Line> {
             "no cpufreq: a virtual machine, or no driver",
         ),
     });
+    out.push(match h.throttled() {
+        Some(_) => line(
+            "slowed for heat",
+            Said::Measured,
+            "/sys/devices/system/cpu/*/thermal_throttle",
+        ),
+        None => line(
+            "slowed for heat",
+            Said::None,
+            "no thermal_throttle: not an Intel processor, or a virtual machine",
+        ),
+    });
+    out.push(match h.fans.len() {
+        0 => line(
+            "fans",
+            Said::None,
+            "none in /sys/class/hwmon: no fan, or no driver for the board's",
+        ),
+        n => line("fans", Said::Measured, format!("{n} in /sys/class/hwmon")),
+    });
     out.push(match h.disks.len() {
         0 => line(
             "disk temperature",

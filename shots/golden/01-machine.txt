@@ -14,6 +14,9 @@
                                                     │swap        1.0G of 8.0G
                                                     │temperature 88 °C of 100 °C at most
                                                     │speed       3.8 GHz of 5.4 at most
+                                                    │slowed      12× for heat since boot, 0.8 s in those over
+                                                    │fans        2650 rpm Processor Fan
+                                                    │            720 rpm Motherboard Fan
                                                     │nvme0       48 °C of 85 °C at most
                                                     │processes   31
                                                     │
@@ -23,9 +26,6 @@
                                                     │                            ████████████████████████████████
                                                     │▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅████████████████████████████████
                                                     │last 2 min                                          peak 99%
-                                                    │
-                                                    │
-                                                    │
                                                     │
                                                     │
                                                     │

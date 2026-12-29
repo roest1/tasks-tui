@@ -14,7 +14,8 @@ hostnames.
   called, `home` which app a control group is.
 - `src/gpu.rs` — the cards. NVIDIA through NVML, loaded at run time; AMD through `/sys` and
   each process's open graphics files.
-- `src/heat.rs` — how hot the processor and the drives are, how fast the processor runs and
+- `src/heat.rs` — how hot the processor and the drives are, how often the processor slowed itself
+  for it, how fast it and the fans run and
   what the machine draws from its battery, from `/sys`. A sensor's name differs by maker: a new one goes in `CPU_CHIPS`.
 - `src/draw.rs` — meters and charts, in characters.
 - `src/verdict.rs` — the top line.
@@ -75,6 +76,14 @@ hostnames.
 - **Hot is the maker's own limit less 5 °C** (`Heat::NEAR`), and held back is busy at under half
   the top speed. Neither is said where the limit or the speed is not known:
   `k10temp` gives no limit for many AMD processors, and a number of our own would be a guess.
+- **Slowing down for heat is the kernel's count, never worked out from a temperature**
+  (`Heat::throttled`). It lasts milliseconds: 84 at the longest on a desktop that did it over 5,000
+  times in five days (2026-12-29). Every CPU keeps its own count of the one package, so one
+  CPU's is taken and never the sum: the one with the most time in it. The highest count has
+  repeats, one for each interrupt a CPU takes for its own core meanwhile (7,265 against 6,326 on
+  14 of that desktop's 28 CPUs), and the lowest may be 0 where one CPU is sent the package's interrupts.
+- **Fans are asked every ten seconds, not at each reading** (`collect::FANS`), and shown in rpm
+  alone: a driver's top speed can be wrong. Dell's gave 2,800 as a fan's least and its most.
 - **NVML is loaded, never linked.** One build has to run on a machine with no NVIDIA card.
 - **A card is as busy as its busiest engine** (`gpu::busiest`), as a program on it is, and
   the screen says which where it is not the one that draws. NVML's figure for a card leaves

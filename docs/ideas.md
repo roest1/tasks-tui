@@ -35,8 +35,8 @@ Proposed, none of it built, and none of it needing root:
 4. **Each CPU:** a bar for every logical CPU, kernel time apart from the rest, governor and
    frequency driver, time since boot, load averages.
 5. **Memory:** available, cached, shared, compressed, committed, and use over time.
-6. **Every sensor** with its lowest and highest since `tasks` started: temperatures, fans,
-   voltages, a card's power. The battery's charge, cycle count and condition.
+6. **Every sensor** with its lowest and highest since `tasks` started: temperatures, fans
+   (their speed now is shown), voltages, a card's power. The battery's charge, cycle count and condition.
 7. **What the machine is,** once: processor, cores, caches, memory, kernel, whether it is a
    virtual machine, and whether the kernel is tainted (`/proc/sys/kernel/tainted`). With the
    one-shot print below it is one command.
