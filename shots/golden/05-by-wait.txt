@@ -14,18 +14,18 @@
                rustc     2045      180%  190%     0 │swap        1.0G of 8.0G
                rustc     2046      175%  205%     0 │temperature 88 °C of 100 °C at most
      ▸ train.py · tides            140%   59%  106% │speed       3.8 GHz of 5.4 at most
-     wezterm-gui                     6%    4%     0 │nvme0       48 °C of 85 °C at most
-     ▸ github · lighthouse           1%    1%     0 │processes   31
-     ▸ claude pts/4 · dotfiles       1%     0     0 │
-     ▸ theme · dotfiles               0     0     0 │CPU over time
-     bash · ~     idle                0     0     0 │                            ▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▇
-     wl-copy     detached             0     0     0 │                            ████████████████████████████████
-   ▸ Browser                        62%   52%    1% │                            ████████████████████████████████
-   ▸ desktop services               10%    8%    2% │▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅████████████████████████████████
-   ▸ system services     stuck       3%    2%     0 │last 2 min                                          peak 99%
-   ▸ kernel                          1%     –     – │
-                                                    │
-                                                    │
+     wezterm-gui                     6%    4%     0 │slowed      12× for heat since boot, 0.8 s in all
+     ▸ github · lighthouse           1%    1%     0 │fans        2650 rpm Processor Fan
+     ▸ claude pts/4 · dotfiles       1%     0     0 │            720 rpm Motherboard Fan
+     ▸ theme · dotfiles               0     0     0 │nvme0       48 °C of 85 °C at most
+     bash · ~     idle                0     0     0 │processes   31
+     wl-copy     detached             0     0     0 │
+   ▸ Browser                        62%   52%    1% │CPU over time
+   ▸ desktop services               10%    8%    2% │                            ▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▆▄▆▇▅▇▄▆█▅▇▅▇
+   ▸ system services     stuck       3%    2%     0 │                            ████████████████████████████████
+   ▸ kernel                          1%     –     – │                            ████████████████████████████████
+                                                    │▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅▄▃▅▄▃▅▄▆▄▃▅████████████████████████████████
+                                                    │last 2 min                                          peak 99%
                                                     │
                                                     │
                                                     │

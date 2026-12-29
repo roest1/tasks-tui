@@ -273,6 +273,12 @@ impl Tasks {
         if let (true, Some(t)) = (heat.hot(), heat.cpu) {
             line += &format!(" \u{b7} CPU at {t:.0} \u{b0}C, near its limit");
         }
+        let since = |old: &Rc<Sample>| heat.throttled_since(&old.heat);
+        match self.old.as_ref().map_or(0, since) {
+            0 => {}
+            1 => line += " \u{b7} CPU slowed itself for heat just now",
+            n => line += &format!(" \u{b7} CPU slowed itself for heat {n} times just now"),
+        }
         if let Some((now, max)) = self.held_back() {
             line += &format!(
                 " \u{b7} CPUs held to {:.1} of {:.1} GHz",
@@ -754,6 +760,21 @@ fn heat_lines(h: &crate::heat::Heat) -> Vec<String> {
             max / 1000.0
         );
         out.push(fact("speed", &now));
+    }
+    if let Some(t) = h.throttled() {
+        let said = match (t.times, t.total) {
+            (0, _) => format!("never {DIM}for heat since boot{OFF}"),
+            (n, None) => format!("{n}\u{d7} {DIM}for heat since boot{OFF}"),
+            (n, Some(all)) => format!(
+                "{n}\u{d7} {DIM}for heat since boot, {:.1} s in all{OFF}",
+                all.as_secs_f64()
+            ),
+        };
+        out.push(fact("slowed", &said));
+    }
+    for (i, f) in h.fans.iter().enumerate() {
+        let name = if i == 0 { "fans" } else { "" };
+        out.push(fact(name, &format!("{} rpm {DIM}{}{OFF}", f.rpm, f.name)));
     }
     for d in &h.disks {
         out.push(fact(&d.name, &degrees(d.celsius, d.limit)));
@@ -2183,6 +2204,17 @@ mod tests {
                 cpu_limit: Some(100.0),
                 mhz: Some(1200.0),
                 max_mhz: Some(4800.0),
+                throttled: vec![(
+                    0,
+                    crate::heat::Throttled {
+                        times: turn * 3,
+                        total: Some(Duration::from_millis(turn * 250)),
+                    },
+                )],
+                fans: vec![crate::heat::Fan {
+                    name: "Processor Fan".into(),
+                    rpm: 2648,
+                }],
                 disks: vec![crate::heat::Drive {
                     name: "nvme0".into(),
                     celsius: 48.0,
@@ -2199,13 +2231,21 @@ mod tests {
         let mut s = Tasks::reading(Box::new(read), 100, Names::default());
         assert!(s.headline().ends_with("CPU at 97 \u{b0}C, near its limit"));
         s.refresh();
-        assert!(s
-            .headline()
-            .ends_with("near its limit \u{b7} CPUs held to 1.2 of 4.8 GHz"));
+        assert!(s.headline().ends_with(
+            "near its limit \u{b7} CPU slowed itself for heat 3 times just now \u{b7} CPUs held to 1.2 of 4.8 GHz"
+        ));
         s.rows();
         let pane = tui_core::width::unstyled(&s.pane(1, 100, 40).lines.join("\n")).into_owned();
         assert!(
             pane.contains("temperature 97 \u{b0}C of 100 \u{b0}C at most"),
+            "{pane}"
+        );
+        assert!(
+            pane.contains("slowed      6\u{d7} for heat since boot, 0.5 s in all"),
+            "{pane}"
+        );
+        assert!(
+            pane.contains("fans        2648 rpm Processor Fan"),
             "{pane}"
         );
         assert!(pane.contains("nvme0       48 \u{b0}C"), "{pane}");

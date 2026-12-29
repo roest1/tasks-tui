@@ -1,5 +1,6 @@
-//! How hot the processor and the drives are, how fast the processor runs, and
-//! what the machine draws from its battery, from the files the kernel's drivers
+//! How hot the processor and the drives are, how often the processor slowed
+//! itself for it, how fast the processor and the fans run, and what the machine
+//! draws from its battery, from the files the kernel's drivers
 //! keep under `/sys`. None of them needs root.
 //!
 //! What a sensor is called differs from one maker to the next, and from one
@@ -8,6 +9,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Heat {
@@ -20,10 +22,32 @@ pub struct Heat {
     /// On x86 the kernel works out "now" from the processor's own counters.
     pub mhz: Option<f64>,
     pub max_mhz: Option<f64>,
+    /// What each CPU has counted of its package being too hot, by CPU number.
+    /// Empty where nothing counts it: Intel's processors do.
+    pub throttled: Vec<(usize, Throttled)>,
     /// Drives that report a temperature, by their kernel name.
     pub disks: Vec<Drive>,
+    /// Not filled in by `read`: see `fans`.
+    pub fans: Vec<Fan>,
     /// `None` on a machine with no battery.
     pub battery: Option<Battery>,
+}
+
+/// How often a processor slowed itself for heat, since the machine started.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Throttled {
+    pub times: u64,
+    /// `None` on a kernel older than 5.6. One that is still going on is not in it.
+    pub total: Option<Duration>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fan {
+    /// What its driver calls it, or else the driver's own name.
+    pub name: String,
+    /// 0 for one that stands still, and for a socket with no fan on it: most
+    /// boards do not tell the two apart.
+    pub rpm: u64,
 }
 
 /// Every battery of the machine, as one.
@@ -50,6 +74,23 @@ impl Heat {
 
     pub fn hot(&self) -> bool {
         matches!((self.cpu, self.cpu_limit), (Some(t), Some(l)) if t >= l - Self::NEAR)
+    }
+
+    /// The most any CPU has counted. Each keeps its own count of the one
+    /// package, so a sum would count one slowing down once for every CPU.
+    pub fn throttled(&self) -> Option<Throttled> {
+        let all = self.throttled.iter().map(|t| t.1);
+        all.max_by_key(|t| t.times)
+    }
+
+    /// How many times more than in an earlier reading. It catches what lasts
+    /// some milliseconds, which a temperature read now and then does not.
+    pub fn throttled_since(&self, old: &Heat) -> u64 {
+        let more = self.throttled.iter().filter_map(|(cpu, now)| {
+            let (_, before) = old.throttled.iter().find(|t| t.0 == *cpu)?;
+            Some(now.times.saturating_sub(before.times))
+        });
+        more.max().unwrap_or(0)
     }
 }
 
@@ -144,8 +185,57 @@ pub fn read(sys: &Path) -> Heat {
     }
     heat.disks.sort_by(|a, b| a.name.cmp(&b.name));
     (heat.mhz, heat.max_mhz) = speed(&sys.join("devices/system/cpu"));
+    heat.throttled = throttled(&sys.join("devices/system/cpu"));
     heat.battery = battery(&sys.join("class/power_supply"));
     heat
+}
+
+/// Every fan a driver reports. Apart from `read` because it can be slow: a Dell
+/// desktop's firmware took 7 to 13 ms for each fan (2026-12-29).
+pub fn fans(sys: &Path) -> Vec<Fan> {
+    let mut out = Vec::new();
+    for chip in chips(&sys.join("class/hwmon")) {
+        // Not in the order of their names: 10 would come before 2.
+        for n in 1..=MOST_FANS {
+            let Some(rpm) = word(&chip.dir.join(format!("fan{n}_input")))
+                .and_then(|w| w.parse().ok())
+                // What a ThinkPad says for a moment while its fan starts.
+                .filter(|&rpm| rpm != 65535)
+            else {
+                continue;
+            };
+            let name = word(&chip.dir.join(format!("fan{n}_label")));
+            let name = name.unwrap_or_else(|| chip.name.clone());
+            out.push(Fan { name, rpm });
+        }
+    }
+    out
+}
+
+/// The highest number looked for on one chip: above what a server board's has,
+/// and cheap, as a file that is not there costs microseconds.
+const MOST_FANS: usize = 16;
+
+fn throttled(cpus: &Path) -> Vec<(usize, Throttled)> {
+    let numbered = numbered(cpus).into_iter().filter_map(|(n, dir)| {
+        let count = |f: &str| word(&dir.join("thermal_throttle").join(f))?.parse().ok();
+        let times = count("package_throttle_count")?;
+        let total = count("package_throttle_total_time_ms").map(Duration::from_millis);
+        Some((n, Throttled { times, total }))
+    });
+    numbered.collect()
+}
+
+/// The folder of each CPU, with its number.
+fn numbered(cpus: &Path) -> Vec<(usize, PathBuf)> {
+    let Ok(dir) = fs::read_dir(cpus) else {
+        return Vec::new();
+    };
+    let cpu = |e: fs::DirEntry| {
+        let name = e.file_name().into_string().ok()?;
+        Some((name.strip_prefix("cpu")?.parse().ok()?, e.path()))
+    };
+    dir.flatten().filter_map(cpu).collect()
 }
 
 fn battery(supplies: &Path) -> Option<Battery> {
@@ -210,17 +300,9 @@ fn zone(thermal: &Path, kind: &str) -> Option<f64> {
 
 /// The mean of every CPU's speed now, and of the most each can do, in MHz.
 fn speed(cpus: &Path) -> (Option<f64>, Option<f64>) {
-    let Ok(dir) = fs::read_dir(cpus) else {
-        return (None, None);
-    };
     let (mut now, mut max) = (Vec::new(), Vec::new());
-    for e in dir.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let n = name.strip_prefix("cpu").unwrap_or_default();
-        if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        let freq = e.path().join("cpufreq");
+    for (_, dir) in numbered(cpus) {
+        let freq = dir.join("cpufreq");
         let khz = |f: &str| word(&freq.join(f))?.parse::<f64>().ok();
         if let (Some(cur), Some(top)) = (khz("scaling_cur_freq"), khz("cpuinfo_max_freq")) {
             now.push(cur / 1000.0);
@@ -374,9 +456,66 @@ mod tests {
     }
 
     #[test]
+    fn slowing_down_for_heat_is_counted_once_for_the_package() {
+        let root = sys("throttled");
+        let count = |cpu: usize, times: &str, ms: &str| {
+            let dir = root.join(format!("devices/system/cpu/cpu{cpu}/thermal_throttle"));
+            put(dir.join("package_throttle_count"), times);
+            put(dir.join("package_throttle_total_time_ms"), ms);
+        };
+        count(0, "10", "500");
+        count(1, "40", "900");
+        let old = read(&root);
+        let most = Throttled {
+            times: 40,
+            total: Some(Duration::from_millis(900)),
+        };
+        assert_eq!(old.throttled(), Some(most));
+        assert_eq!(old.throttled_since(&old), 0);
+
+        // Not the CPU with the most, and not both added up.
+        count(0, "13", "510");
+        count(1, "42", "910");
+        let new = read(&root);
+        assert_eq!(new.throttled_since(&old), 3);
+        // With no count to compare with, nothing is known to have happened.
+        assert_eq!(new.throttled_since(&Heat::default()), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn fans_go_by_their_label_or_their_driver() {
+        let root = sys("fans");
+        let dell = root.join("class/hwmon/hwmon2");
+        put(dell.join("name"), "dell_smm");
+        put(dell.join("fan1_label"), "Processor Fan");
+        put(dell.join("fan1_input"), "2648");
+        put(dell.join("fan10_input"), "0");
+        put(dell.join("fan2_input"), "723");
+        let thinkpad = root.join("class/hwmon/hwmon3");
+        put(thinkpad.join("name"), "thinkpad");
+        put(thinkpad.join("fan1_input"), "65535");
+        let fan = |name: &str, rpm| Fan {
+            name: name.into(),
+            rpm,
+        };
+        assert_eq!(
+            fans(&root),
+            [
+                fan("Processor Fan", 2648),
+                fan("dell_smm", 723),
+                fan("dell_smm", 0)
+            ]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn nothing_found_is_not_measured() {
         let heat = read(Path::new("/nonexistent"));
         assert_eq!(heat, Heat::default());
+        assert_eq!(heat.throttled(), None);
+        assert!(fans(Path::new("/nonexistent")).is_empty());
         assert!(!heat.hot());
     }
 }

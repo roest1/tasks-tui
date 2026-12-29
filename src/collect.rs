@@ -9,6 +9,7 @@
 
 use procfs_core::process::{Schedstat, Stat};
 use procfs_core::FromRead;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -163,7 +164,14 @@ pub struct Machine {
     page: u64,
     /// Clock ticks in a second.
     pub hz: u64,
+    /// The fans, and when they were last asked.
+    fans: RefCell<Option<(Instant, Vec<crate::heat::Fan>)>>,
 }
+
+/// How long the speed of the fans is kept. Asking three through a Dell's
+/// firmware took 26 ms (2026-12-29), a third of a whole reading, and a fan takes
+/// seconds to change its speed.
+const FANS: Duration = Duration::from_secs(10);
 
 impl Machine {
     pub fn this() -> Self {
@@ -181,6 +189,7 @@ impl Machine {
             sys: proc.parent().unwrap_or(Path::new("/")).join("sys"),
             page: conf(libc::_SC_PAGESIZE, 4096),
             hz: conf(libc::_SC_CLK_TCK, 100),
+            fans: RefCell::new(None),
         }
     }
 
@@ -211,9 +220,24 @@ impl Machine {
             pressure: pressure(&self.proc.join("pressure"), ""),
             killed: count(&text(&self.proc.join("vmstat")), "oom_kill"),
             procs,
-            heat: crate::heat::read(&self.sys),
+            heat: crate::heat::Heat {
+                fans: self.fans(at),
+                ..crate::heat::read(&self.sys)
+            },
             gpus: Vec::new(),
             units,
+        }
+    }
+
+    fn fans(&self, now: Instant) -> Vec<crate::heat::Fan> {
+        let mut kept = self.fans.borrow_mut();
+        match &*kept {
+            Some((at, fans)) if now.duration_since(*at) < FANS => fans.clone(),
+            _ => {
+                let fans = crate::heat::fans(&self.sys);
+                *kept = Some((now, fans.clone()));
+                fans
+            }
         }
     }
 
