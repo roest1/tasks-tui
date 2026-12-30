@@ -1,6 +1,6 @@
 # Ideas
 
-What has been talked about and not built yet, with why. The rules in `CLAUDE.md` still hold
+What has been talked about and not built yet, with why. The rules in `AGENTS.md` still hold
 for every line here: no root, `None` where it is not measured, and no real process list in
 this repo.
 
@@ -229,7 +229,7 @@ holds up to the lists above.
 
 Things to check against them, remembered and not confirmed: a task manager is opened when the
 machine is already struggling, so it has to respond then (for us, the 70 ms reading on the
-thread that draws, under Known in `CLAUDE.md`); and it should start fast and stay small.
+thread that draws, under Known in `AGENTS.md`); and it should start fast and stay small.
 
 **To look into:** evildojo-tmog counts ZFS's reclaimable ARC as cache, because `MemAvailable`
 does not. The verdict uses pressure and rows use their own memory, so neither should be

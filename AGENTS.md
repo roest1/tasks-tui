@@ -1,4 +1,4 @@
-# CLAUDE.md — tasks-tui
+# AGENTS.md — tasks-tui
 
 `tasks`: a task manager for a terminal, after TMOG (the README's "TMOG" says what that
 means): what is slow right now, and every program by its app. Built on
