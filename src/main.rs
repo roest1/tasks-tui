@@ -19,7 +19,7 @@ fn main() -> std::io::Result<()> {
             }
             println!("tasks          what is slow right now, and every program by its app");
             println!();
-            println!("No flags and no root. The top line says whether anything is kept");
+            println!("No root. The top line says whether anything is kept");
             println!("waiting, as the kernel measures it. An app opens into the programs");
             println!("running in it, and a program into its processes.");
             println!();

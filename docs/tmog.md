@@ -253,9 +253,10 @@ None on this machine, and its Capabilities table says unsupported.
   core (100% is one core kept busy).
 
 In `tasks`: apps, programs and processes, with CPU, wait, memory, disk and GPU. The pane has
-pid, terminal, folder and command line. `x` asks, forces, pauses and lowers priority. No user,
-status, thread count, open files, nice number, start time, CPU time, environment or affinity.
-Read and write are one figure. No signal by name.
+pid, terminal, folder and command line. `x` asks, forces, pauses and lowers priority. Of the
+status only `stuck` and `paused` are said, and the nice number only where it is above 0. No
+user, thread count, open files, start time, CPU time, environment or affinity. Read and write
+are one figure. No signal by name.
 
 ## System Info
 
