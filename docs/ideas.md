@@ -30,13 +30,15 @@ Proposed, none of it built, and none of it needing root:
 2. **Each network adapter:** rate each way, totals, link speed, addresses, and for Wi-Fi the
    network and its signal. From `/sys/class/net/<adapter>/statistics`. Only adapters that are
    hardware: TMOG adds the link speeds of virtual ones in.
-3. **A process's pane:** user, state, start time, total CPU time, threads, nice number, and
-   read and write apart where it is yours. `collect.rs` already reads most of them.
+3. **A process's pane:** user, state (only `stuck` and `paused` are said), start time, total
+   CPU time, threads, nice number (shown only above 0), and read and write apart where it is
+   yours. `collect.rs` already reads most of them.
 4. **Each CPU:** a bar for every logical CPU, kernel time apart from the rest, governor and
    frequency driver, time since boot, load averages.
 5. **Memory:** available, cached, shared, compressed, committed, and use over time.
 6. **Every sensor** with its lowest and highest since `tasks` started: temperatures, fans
-   (their speed now is shown), voltages, a card's power. The battery's charge, cycle count and condition.
+   (their speed now is shown), voltages, a card's power. The battery's cycle count and
+   condition.
 7. **What the machine is,** once: processor, cores, caches, memory, kernel, whether it is a
    virtual machine, and whether the kernel is tainted (`/proc/sys/kernel/tainted`). With the
    one-shot print below it is one command.
@@ -218,8 +220,8 @@ nothing it shows is out of reach here for that reason.
 - A process tree from `systemd` down. The list is apps, then programs, then processes.
 
 **His videos, still to read.** He wrote the original Windows Task Manager, so how he thinks
-about one carries over. These three were watched; nobody has read their transcripts here yet,
-because YouTube is outside this session's network. Add what holds up to the lists above.
+about one carries over. These three were watched; their transcripts have not been read. Add what
+holds up to the lists above.
 
 - https://youtu.be/9hCi17Qe0no
 - https://youtu.be/z_mFHlUpC-g
