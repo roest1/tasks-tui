@@ -818,6 +818,23 @@ fn ago(d: Duration) -> String {
     }
 }
 
+/// The longest wait of any of these control groups. Theirs do not add up: two can
+/// wait at the same moment. What they are parts of waits this much or more.
+fn most_of(groups: &[&Pressure]) -> Pressure {
+    let most = |of: fn(&Pressure) -> Option<Wait>| {
+        groups.iter().filter_map(|p| of(p)).reduce(|a, b| Wait {
+            s10: a.s10.max(b.s10),
+            s60: a.s60.max(b.s60),
+            s300: a.s300.max(b.s300),
+        })
+    };
+    Pressure {
+        cpu: most(|p| p.cpu),
+        memory: most(|p| p.memory),
+        io: most(|p| p.io),
+    }
+}
+
 fn wait_lines(p: &Pressure, cols: u16) -> Vec<String> {
     let cells = (cols as usize).saturating_sub(40).clamp(6, 30);
     let mut out = vec![format!(
@@ -1200,11 +1217,15 @@ impl Screen for Tasks {
                 if let Some(n) = self.killed_in(&app.units) {
                     out.push(fact("killed", &format!("{n} for memory since it started")));
                 }
-                // The kernel measures a control group, and this is one.
-                if let [unit] = app.units.as_slice() {
-                    if let Some(u) = self.now.units.get(unit) {
-                        out.push(String::new());
-                        out.extend(wait_lines(&u.pressure, cols));
+                // The kernel measures a control group, and an app can be a few.
+                let units = app.units.iter().filter_map(|u| self.now.units.get(u));
+                let units: Vec<&Pressure> = units.map(|u| &u.pressure).collect();
+                if units.len() == 1 || (units.len() > 1 && !is_pile(app)) {
+                    out.push(String::new());
+                    out.extend(wait_lines(&most_of(&units), cols));
+                    if units.len() > 1 {
+                        let n = units.len();
+                        out.push(format!("{DIM}the most any of its {n} groups waits{OFF}"));
                     }
                 }
             }
@@ -2115,6 +2136,44 @@ mod tests {
         assert!(seen.contains(&10) && seen.contains(&12) && !seen.contains(&30));
         // Not in tmux, somebody else's tmux is nothing to us.
         assert!(seen_through(&procs, &above(&procs, 30)).is_empty());
+    }
+
+    /// An app of two groups, as every browser built on Chromium is: what is
+    /// known of each is not lost for there being two.
+    #[test]
+    fn an_app_waits_as_much_as_the_group_that_waits_most() {
+        use crate::apps::tests::TERM;
+        let two = TERM.replace("-100.scope", "-101.scope");
+        let read = move || {
+            let mut b = proc(200, 1, &["other"]);
+            b.unit = two.clone();
+            let mut s = sample(Instant::now(), vec![proc(100, 1, &["term"]), b]);
+            for (unit, s10, s60) in [(TERM, 40.0, 3.0), (&two, 7.0, 21.0)] {
+                let wait = Wait {
+                    s10,
+                    s60,
+                    s300: 0.0,
+                };
+                let pressure = Pressure {
+                    cpu: Some(wait),
+                    ..Pressure::default()
+                };
+                let unit_of = crate::collect::Unit {
+                    pressure,
+                    ..Default::default()
+                };
+                s.units.insert(unit.into(), unit_of);
+            }
+            s
+        };
+        let mut s = Tasks::reading(Box::new(read), 100, Names::default());
+        let sel = at(&mut s, "Term");
+        let lines = s.pane(sel, 80, 40).lines;
+        let said = unstyled(&lines.join("\n")).into_owned();
+        let cpu = said.lines().rfind(|l| l.starts_with("CPU")).unwrap();
+        assert!(cpu.contains(" 40% ") && cpu.contains(" 21% "), "{said}");
+        assert!(said.contains("memory      not measured"), "{said}");
+        assert!(said.contains("the most any of its 2 groups waits"));
     }
 
     /// Lowering an app asks systemd about its units, and only where it can be

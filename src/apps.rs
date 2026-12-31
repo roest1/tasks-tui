@@ -5,7 +5,7 @@
 //! a build, an editor and a Python script. So: an app, the programs inside it,
 //! and the processes of each.
 
-use crate::collect::{Id, Proc, Sample, Unit};
+use crate::collect::{whole, Id, Proc, Sample, Unit};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
@@ -122,9 +122,12 @@ pub const KERNEL: &str = "kernel";
 pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> Vec<App> {
     let used = usage(old, new, hz);
     let mut homes: BTreeMap<Home, Vec<&Proc>> = BTreeMap::new();
+    let browsers = browsers(&new.procs);
     for p in &new.procs {
         let home = if p.kernel {
             Home::Kernel
+        } else if let Some(app) = made_itself(&p.unit).and_then(|pid| browsers.get(&pid)) {
+            Home::App(app.clone())
         } else {
             home(&p.unit)
         };
@@ -171,6 +174,10 @@ pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> 
                     Home::Kernel => KERNEL.into(),
                 },
                 name: match home {
+                    Home::App(id) if id.starts_with(CHROMIUM) => match programs.first() {
+                        Some(p) => format!("{} \u{b7} {id}", p.name),
+                        None => id,
+                    },
                     // A hash says nothing. What runs in it does, and the hash
                     // only tells two of them apart.
                     Home::App(id) if id.starts_with(CONTAINER) => match programs.first() {
@@ -325,6 +332,55 @@ fn home(unit: &str) -> Home {
         _ if mine => Home::Services(DESKTOP),
         _ => Home::Services(SYSTEM),
     }
+}
+
+/// An app nobody launched from a desktop, by the pid in its group's name.
+const CHROMIUM: &str = "Chromium ";
+
+/// The process that made this control group for itself, where it is one of
+/// Chromium's. Every browser and app built on Chromium moves out of the group it
+/// was launched in, into `app-org.chromium.Chromium-PID.scope` unless its maker
+/// gave it an id: Brave does not (1.101, 2026-12-31).
+fn made_itself(unit: &str) -> Option<i32> {
+    let (_, scope) = whole(unit)?.rsplit_once('/')?;
+    let pid = scope.strip_prefix("app-org.chromium.Chromium-")?;
+    pid.strip_suffix(".scope")?.parse().ok()
+}
+
+/// The app each of those is, by the process that made it: what it was launched
+/// as, or one of its own. By the group's name it would be one app with every
+/// other browser and every headless one a test runs, and `x` would end them all.
+fn browsers(procs: &[Proc]) -> HashMap<i32, String> {
+    let made: HashSet<i32> = procs.iter().filter_map(|p| made_itself(&p.unit)).collect();
+    if made.is_empty() {
+        return HashMap::new();
+    }
+    // A desktop names a scope for the process it starts in it. That is the
+    // browser, or a script that runs it. Any other program that runs one, as a
+    // terminal can be told to, is an app that can be ended without it.
+    let launched: HashMap<i32, String> = procs
+        .iter()
+        .filter(|p| made_itself(&p.unit).is_none())
+        .filter_map(|p| {
+            let (_, scope) = whole(&p.unit)?.rsplit_once('/')?;
+            let stem = scope.strip_suffix(".scope")?;
+            let pid = stem.rsplit_once('-')?.1.parse().ok()?;
+            Some((pid, app_id(stem, "scope")?))
+        })
+        .collect();
+    let parents: HashMap<i32, i32> = procs.iter().map(|p| (p.id.0, p.ppid)).collect();
+    // By its command line: the kernel calls a script by its file's name.
+    let scripts: HashSet<i32> = procs
+        .iter()
+        .filter(|p| p.args.first().is_some_and(|a| is_shell(base(a))))
+        .map(|p| p.id.0)
+        .collect();
+    let app = |pid: i32| {
+        let script = || launched.get(parents.get(&pid).filter(|p| scripts.contains(p))?);
+        let known = launched.get(&pid).or_else(script).cloned();
+        (pid, known.unwrap_or_else(|| format!("{CHROMIUM}{pid}")))
+    };
+    made.into_iter().map(app).collect()
 }
 
 /// The app's id in a name made by the rules a desktop follows:
@@ -590,12 +646,15 @@ pub enum Kind {
     Other,
 }
 
+fn is_shell(name: &str) -> bool {
+    matches!(name, "bash" | "zsh" | "fish" | "sh" | "dash" | "ksh")
+}
+
 /// What to call a process, and whether it is a shell's prompt.
 pub fn name(p: &Proc) -> (String, Kind) {
     let arg0 = p.args.first().map(String::as_str).unwrap_or_default();
     let program = base(arg0).trim_start_matches('-');
-    let shell = |n: &str| matches!(n, "bash" | "zsh" | "fish" | "sh" | "dash" | "ksh");
-    if shell(&p.comm) {
+    if is_shell(&p.comm) {
         return match script(&p.args[1.min(p.args.len())..], &[]) {
             Run::File(f) => (f, Kind::Other),
             Run::Code => (format!("{} -c", p.comm), Kind::Other),
@@ -968,6 +1027,61 @@ pub(crate) mod tests {
         assert_eq!(launcher_name("[Desktop Action x]\nName=No\n"), None);
         assert_eq!(short("org.example.Term"), "Term");
         assert_eq!(short("slack"), "slack");
+    }
+
+    /// A browser built on Chromium moves itself out of its launcher's group, into
+    /// one called Chromium whatever the browser is.
+    #[test]
+    fn a_browser_is_the_app_that_was_launched() {
+        let slice = "/user.slice/user-1000.slice/user@1000.service/app.slice";
+        let at = |unit: &str, mut p: Proc| {
+            p.unit = format!("{slice}/{unit}.scope");
+            p
+        };
+        let own = |pid| format!("app-org.chromium.Chromium-{pid}");
+        let web = "app-gnome-web\\x2dbrowser-300";
+        let mail = "app-gnome-mail-500";
+        let s = sample(
+            Instant::now(),
+            vec![
+                // Its launcher runs a script, and that the browser.
+                at(web, proc(300, 1, &["/bin/bash", "/usr/bin/web"])),
+                at(web, proc(301, 300, &["cat"])),
+                at(&own(307), proc(307, 300, &["web"])),
+                at(&own(307), proc(310, 307, &["web", "--type=renderer"])),
+                // Its launcher runs it, and what it had started by then stays.
+                at(&own(500), proc(500, 1, &["mail"])),
+                at(mail, proc(501, 500, &["mail", "--type=zygote"])),
+                // No launcher: a terminal's test runs one, and it is not the
+                // terminal, which can be ended without it.
+                proc(100, 1, &["term"]),
+                on(proc(110, 100, &["test"]), "pts/0", "/src"),
+                at(&own(700), proc(700, 110, &["headless"])),
+                at(&own(800), proc(800, 110, &["headless"])),
+                // Nor is one the terminal itself was told to run.
+                at("app-gnome-other-900", proc(900, 1, &["other"])),
+                at(&own(910), proc(910, 900, &["headless"])),
+            ],
+        );
+        let apps = group(None, &s, 100, &mut Names::default());
+        let got: Vec<(&str, usize)> = apps
+            .iter()
+            .map(|a| (&*a.name, a.programs.iter().map(|p| p.processes.len()).sum()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("headless \u{b7} Chromium 700", 1),
+                ("headless \u{b7} Chromium 800", 1),
+                ("headless \u{b7} Chromium 910", 1),
+                ("mail", 2),
+                ("Term", 2),
+                ("other", 1),
+                ("web-browser", 4),
+            ]
+        );
+        let web = apps.iter().find(|a| a.name == "web-browser").unwrap();
+        assert_eq!(web.programs.len(), 1, "the browser is its script's");
     }
 
     #[test]
