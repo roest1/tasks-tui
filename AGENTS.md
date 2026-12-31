@@ -93,6 +93,12 @@ hostnames.
 - **Charts are characters, not pictures,** so they show over ssh and in any terminal. A meter
   gets a mark only where there is a limit to be near: full is bad for waiting, and it is what
   a card is for.
+- **A group named for Chromium is not an app called that** (`apps::browsers`). What is built on
+  Chromium moves out of its launcher's group into `app-org.chromium.Chromium-PID.scope`, and
+  only some give an id of their own. By that name a browser was in one row with every headless
+  one a test ran, and `x` ended them all. The scope it was launched in says what it is, where that
+  was made for it or for a script that runs it. One started from a terminal is a row of its own: a
+  terminal's scope was made for the terminal, which can be ended without it.
 - **`sshd` and its like are doors** (`apps::lets_in`): what they run is nobody's helper.
 - **The cursor keeps its line while the list sorts itself** (`Held`). Until 2026-12-17 it went
   with its row, which took it away from someone moving down the list. What has been opened is
@@ -108,10 +114,15 @@ hostnames.
   else's now. What is killed while back there is still news, and counted from the newest.
 - **Every row has a `Key`**, hashed into `Row::moves_as`, which is what lets tui-core show rows
   passing each other. A row whose key changes with what it says would vanish and reappear.
+- **An app is found by its id, never its name** (`App::id`). Two launchers can give one name, as a
+  browser's package and its Flatpak do, and by name `x` on the second asked to end the first.
 - **`SOME` and `SLOW` in `verdict.rs` came from a laptop:** 11% for a moment with its CPUs 5%
   busy, 32% with twice as many busy loops as CPUs. Move them on evidence of that kind.
 - **A child is a program of its own only when a person started it:** first on its terminal, or
   run from a prompt. The rest are helpers, or an agent's every `grep` would be a row.
+- **A tmux pane or a GNOME terminal's tab goes by what runs in it** (`apps::spawned`). The kernel
+  has only a random name for it. That name stays the app's id, so the row does not come and go
+  with each command.
 - **Names and command lines are written by the processes themselves.** `collect::printable`
   takes out what a terminal would act on.
 
