@@ -78,7 +78,7 @@ The list sorts itself every two seconds, and a row that gained is seen passing t
 
 ## Develop
 
-`cargo test` runs the tests, and `CLAUDE.md` has what not to undo. `shots/check` plays every screen on a made-up machine (`shots/setup`) and compares the text with `shots/golden`; CI runs it. It needs a checkout of [roest1/tui-core](https://github.com/roest1/tui-core) at the commit in `Cargo.lock`, beside this one or given as an argument: it builds against whatever is checked out there. When a change to a screen is meant, `shots/check --update` rewrites the stored text for you to read and commit.
+`cargo test` runs the tests, and `AGENTS.md` has what not to undo. `shots/check` plays every screen on a made-up machine (`shots/setup`) and compares the text with `shots/golden`; CI runs it. It needs a checkout of [roest1/tui-core](https://github.com/roest1/tui-core) at the commit in `Cargo.lock`, beside this one or given as an argument: it builds against whatever is checked out there. When a change to a screen is meant, `shots/check --update` rewrites the stored text for you to read and commit.
 
 ## License
 
