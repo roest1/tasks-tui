@@ -108,6 +108,8 @@ hostnames.
   else's now. What is killed while back there is still news, and counted from the newest.
 - **Every row has a `Key`**, hashed into `Row::moves_as`, which is what lets tui-core show rows
   passing each other. A row whose key changes with what it says would vanish and reappear.
+- **An app is found by its id, never its name** (`App::id`). Two launchers can give one name, as a
+  browser's package and its Flatpak do, and by name `x` on the second asked to end the first.
 - **`SOME` and `SLOW` in `verdict.rs` came from a laptop:** 11% for a moment with its CPUs 5%
   busy, 32% with twice as many busy loops as CPUs. Move them on evidence of that kind.
 - **A child is a program of its own only when a person started it:** first on its terminal, or

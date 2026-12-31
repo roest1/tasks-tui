@@ -40,6 +40,7 @@ enum Key {
     Machine,
     /// By its place in the list, which the driver does not change.
     Gpu(usize),
+    /// By `App::id`: two apps can have one name.
     App(String),
     Program(Id),
     Process(Id),
@@ -407,7 +408,7 @@ impl Tasks {
 
     /// The row `key` is listed under.
     fn parent(&self, key: &Key) -> Option<Key> {
-        let app = |id: Id| self.find_process(id).map(|(a, _)| Key::App(a.name.clone()));
+        let app = |id: Id| self.find_process(id).map(|(a, _)| Key::App(a.id.clone()));
         match key {
             Key::Program(id) => app(*id),
             Key::Process(id) => {
@@ -429,10 +430,10 @@ impl Tasks {
     fn to_end(&self, key: &Key) -> Option<(&App, String, Vec<&Proc>)> {
         let (app, name, procs): (&App, String, Vec<&Proc>) = match key {
             Key::Nothing | Key::Machine | Key::Gpu(_) => return None,
-            Key::App(name) => {
-                let app = self.apps.iter().find(|a| &a.name == name)?;
+            Key::App(id) => {
+                let app = self.apps.iter().find(|a| &a.id == id)?;
                 let all = app.programs.iter().flat_map(|p| &p.processes);
-                (app, name.clone(), all.map(|q| &q.proc).collect())
+                (app, app.name.clone(), all.map(|q| &q.proc).collect())
             }
             Key::Program(id) => {
                 let (app, p) = self.find_program(*id)?;
@@ -1021,7 +1022,7 @@ impl Screen for Tasks {
         put(Key::Nothing, Row::spacer());
 
         for app in &self.apps {
-            let key = Key::App(app.name.clone());
+            let key = Key::App(app.id.clone());
             let open = self.is_open(&key);
             let mut row = Row::leaf(app.name.clone());
             if let Some(state) = state(&app.used) {
@@ -1181,11 +1182,11 @@ impl Screen for Tasks {
                     out.extend(self.card(g, self.gpu_history.get(*i), cols));
                 }
             }
-            Key::App(name) => {
-                let Some(app) = self.apps.iter().find(|a| &a.name == name) else {
+            Key::App(id) => {
+                let Some(app) = self.apps.iter().find(|a| &a.id == id) else {
                     return Pane::default();
                 };
-                out.push(format!("{BOLD}{name}{OFF}"));
+                out.push(format!("{BOLD}{}{OFF}", app.name));
                 out.push(String::new());
                 out.extend(use_lines(&app.used, known, self.counted(&app.units)));
                 let processes: usize = app.programs.iter().map(|p| p.processes.len()).sum();
@@ -1582,6 +1583,11 @@ mod tests {
         Tasks::reading(Box::new(read), 100, Names::default())
     }
 
+    /// The app of `apps::tests::TERM`.
+    fn term() -> Key {
+        Key::App("org.example.Term".into())
+    }
+
     fn at(s: &mut Tasks, label: &str) -> usize {
         let rows = s.rows();
         let is = |r: &Row| r.label.split(" \u{b7} ").next() == Some(label);
@@ -1611,13 +1617,49 @@ mod tests {
         assert_eq!(s.on, Key::Program((120, 120)));
         assert!(s.rows().iter().all(|r| r.label != "helper"));
         press(&mut s, Action::Close, "beta");
-        assert_eq!(s.on, Key::App("Term".into()));
+        assert_eq!(s.on, term());
         assert!(s.rows().iter().all(|r| !r.label.starts_with("beta")));
     }
 
     fn tick(s: &mut Tasks) -> Tick {
         s.due = Instant::now();
         s.tick()
+    }
+
+    /// A browser from a package and the same one from Flatpak: two apps with one
+    /// name. `x` is about the one the cursor is on, and opening one opens it.
+    #[test]
+    fn two_apps_of_one_name_are_two() {
+        let dir = std::env::temp_dir().join(format!("tasks-names-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for id in ["web-browser", "org.example.Web"] {
+            let entry = "[Desktop Entry]\nName=Web Browser\n";
+            std::fs::write(dir.join(format!("{id}.desktop")), entry).unwrap();
+        }
+        let t0 = Instant::now();
+        let read = move || {
+            let slice = "/user.slice/user-1.slice/user@1.service/app.slice";
+            let mut a = proc(300, 1, &["web"]);
+            a.unit = format!("{slice}/app-gnome-web\\x2dbrowser-300.scope");
+            let mut b = proc(400, 1, &["web"]);
+            b.unit = format!("{slice}/app-flatpak-org.example.Web-400.scope");
+            sample(t0, vec![a, b])
+        };
+        let mut s = Tasks::reading(Box::new(read), 100, Names::in_dirs(vec![dir.clone()]));
+        let rows = s.rows();
+        let last = rows.len() - 1;
+        for (sel, id, pid) in [
+            (last - 1, "org.example.Web", 400),
+            (last, "web-browser", 300),
+        ] {
+            let (_, name, procs) = s.to_end(&s.shown[sel]).unwrap();
+            assert_eq!(procs[0].id.0, pid, "row {sel} is not what x would end");
+            assert_eq!(name, format!("Web Browser \u{b7} {id}"));
+            assert_eq!(name, rows[sel].label);
+        }
+        s.on_action(Action::Open, last);
+        assert_eq!(s.rows().len(), rows.len() + 1, "one of the two is open");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// `beta` goes to the top. Closed, it goes there without the cursor, which
@@ -1714,9 +1756,7 @@ mod tests {
     fn ending_says_what_the_search_hides() {
         let mut s = screen(120);
         let said = |s: &mut Tasks| {
-            let mut end = s
-                .end(&Key::App("Term".into()))
-                .expect("an app can be ended");
+            let mut end = s.end(&term()).expect("an app can be ended");
             end.pane(0, 100, 40).lines.join("\n")
         };
         assert!(!said(&mut s).contains("your search"));
@@ -1889,9 +1929,7 @@ mod tests {
         assert!(make.contains("make") && make.contains("cc") && !make.contains("bash"));
         // A prompt with nothing in it is what was picked.
         assert!(pane(&s, Key::Program((120, 120))).unwrap().contains("bash"));
-        assert!(pane(&s, Key::App("Term".into()))
-            .unwrap()
-            .contains("ends 5"));
+        assert!(pane(&s, term()).unwrap().contains("ends 5"));
         let service = pane(&s, Key::Process((300, 300))).unwrap();
         assert!(service.contains("may stop working"), "{service}");
         for none in [DESKTOP, KERNEL] {
@@ -1969,7 +2007,7 @@ mod tests {
             assert!(asked(service).unwrap().contains("may stop working"));
         }
         // Some of it is ours, and the rest is said to stay.
-        let term = asked(Key::App("Term".into())).unwrap();
+        let term = asked(term()).unwrap();
         assert!(term.contains("ends 2 processes") && term.contains("1 belong"));
         for none in [Key::Machine, Key::App(SYSTEM.into())] {
             asked(none).unwrap_err();
@@ -2097,7 +2135,7 @@ mod tests {
             Tasks::reading(Box::new(read), 100, Names::default())
         };
         let last = |s: &Tasks| {
-            let mut end = s.end(&Key::App("Term".into())).unwrap();
+            let mut end = s.end(&term()).unwrap();
             end.rows().pop().unwrap().label
         };
         assert_eq!(last(&world(Some(false))), "lower its priority");
@@ -2126,7 +2164,7 @@ mod tests {
         assert!(matches!(key(&mut s, '['), Flow::Retarget));
         assert_eq!(newest.duration_since(s.now.at), Duration::from_secs(1));
         assert!(unstyled(&s.title()).starts_with("\u{25c2} 1 s ago: "));
-        assert!(s.end(&Key::App("Term".into())).is_none());
+        assert!(s.end(&term()).is_none());
         assert!(!s.footer().contains("x end") && s.footer().contains("[ ] back and forth"));
 
         // A new reading does not move what is shown.
@@ -2144,7 +2182,7 @@ mod tests {
             key(&mut s, ']');
         }
         assert!(s.title().contains('\u{25cf}'));
-        assert!(s.end(&Key::App("Term".into())).is_some());
+        assert!(s.end(&term()).is_some());
     }
 
     #[test]
@@ -2184,7 +2222,7 @@ mod tests {
         assert!(labels(Key::Program((42, 42)))
             .iter()
             .all(|l| !l.starts_with("pause")));
-        assert!(labels(Key::App("Term".into())).contains(&"pause it".to_string()));
+        assert!(labels(term()).contains(&"pause it".to_string()));
     }
 
     /// Near its limit, or busy and slow, is said beside the verdict.

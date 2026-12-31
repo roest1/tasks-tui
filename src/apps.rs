@@ -96,6 +96,9 @@ impl Program {
 
 #[derive(Debug, Clone)]
 pub struct App {
+    /// What tells it from every other app, and stays while it runs. The name is
+    /// its launcher's, which another app's launcher can give too.
+    pub id: String,
     pub name: String,
     pub used: Use,
     pub programs: Vec<Program>,
@@ -127,7 +130,7 @@ pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> 
         };
         homes.entry(home).or_default().push(p);
     }
-    homes
+    let mut apps: Vec<App> = homes
         .into_iter()
         .map(|(home, procs)| {
             let mut programs = match &home {
@@ -162,6 +165,11 @@ pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> 
             programs.iter().for_each(|p| total.add(&p.used));
             total.disk = units_disk(old, new, &procs, &used);
             App {
+                id: match &home {
+                    Home::App(id) => id.clone(),
+                    Home::Services(name) => (*name).into(),
+                    Home::Kernel => KERNEL.into(),
+                },
                 name: match home {
                     // A hash says nothing. What runs in it does, and the hash
                     // only tells two of them apart.
@@ -178,7 +186,23 @@ pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> 
                 units,
             }
         })
-        .collect()
+        .collect();
+    tell_apart(&mut apps);
+    apps
+}
+
+/// The id too, for apps whose launchers give them one name: a browser from a
+/// package and the same one from Flatpak.
+fn tell_apart(apps: &mut [App]) {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for a in apps.iter() {
+        *seen.entry(a.name.clone()).or_default() += 1;
+    }
+    // One known by its id alone has said it.
+    let alike = |a: &&mut App| seen[&a.name] > 1 && a.name != a.id;
+    for a in apps.iter_mut().filter(alike) {
+        a.name = format!("{} \u{b7} {}", a.name, a.id);
+    }
 }
 
 /// What each process used since `old`. One that started since then used all it
