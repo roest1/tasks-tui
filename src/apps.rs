@@ -184,7 +184,10 @@ pub fn group(old: Option<&Sample>, new: &Sample, hz: u64, names: &mut Names) -> 
                         Some(p) => format!("{} \u{b7} {}", p.name, &id[..id.len().min(16)]),
                         None => id,
                     },
-                    Home::App(id) => names.of(&id),
+                    Home::App(id) => match spawned(&id).zip(programs.first()) {
+                        Some(((by, hash), p)) => format!("{} \u{b7} {by} {hash}", p.label()),
+                        None => names.of(&id),
+                    },
                     Home::Services(name) => name.into(),
                     Home::Kernel => KERNEL.into(),
                 },
@@ -419,6 +422,15 @@ fn unescape(s: &str) -> String {
         }
     }
     out + rest
+}
+
+/// The terminal that made a scope for one pane or tab, and enough of the random
+/// rest to tell two apart: `tmux-spawn-UUID`, `vte-spawn-UUID`. What runs there
+/// is what a person knows it by.
+fn spawned(id: &str) -> Option<(&str, &str)> {
+    let (by, uuid) = id.split_once("-spawn-")?;
+    let hex = |c: char| c.is_ascii_hexdigit() || c == '-';
+    (uuid.len() == 36 && uuid.chars().all(hex)).then(|| (by, &uuid[..8]))
 }
 
 const CONTAINER: &str = "container ";
@@ -1091,6 +1103,39 @@ pub(crate) mod tests {
         let s = sample(Instant::now(), vec![server]);
         let apps = group(None, &s, 100, &mut Names::default());
         assert_eq!(apps[0].name, "serve.py \u{b7} container 012345");
+    }
+
+    /// tmux puts each pane in a scope of its own, and GNOME's terminals each tab.
+    #[test]
+    fn a_pane_goes_by_what_runs_in_it() {
+        let slice = "/user.slice/user-1000.slice/user@1000.service";
+        let pane = |scope: &str, p: Proc| {
+            let mut p = on(p, "pts/0", "/src/app");
+            p.unit = format!("{slice}/{scope}.scope");
+            p
+        };
+        let tmux = "tmux-spawn-0a1b2c3d-1111-2222-3333-444455556666";
+        let tab = "app.slice/vte-spawn-9f8e7d6c-1111-2222-3333-444455556666";
+        let mut shell = pane(tab, proc(200, 1, &["bash"]));
+        shell.cwd = Some("/src/web".into());
+        let s = sample(
+            Instant::now(),
+            vec![
+                pane(tmux, proc(100, 1, &["-bash"])),
+                pane(tmux, proc(101, 100, &["make"])),
+                shell,
+            ],
+        );
+        let apps = group(None, &s, 100, &mut Names::default());
+        let names: Vec<&str> = apps.iter().map(|a| &*a.name).collect();
+        assert_eq!(
+            names,
+            [
+                "make \u{b7} app \u{b7} tmux 0a1b2c3d",
+                "bash \u{b7} web \u{b7} vte 9f8e7d6c"
+            ]
+        );
+        assert_eq!(spawned("my-spawn-thing"), None);
     }
 
     #[test]

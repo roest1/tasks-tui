@@ -120,6 +120,9 @@ hostnames.
   busy, 32% with twice as many busy loops as CPUs. Move them on evidence of that kind.
 - **A child is a program of its own only when a person started it:** first on its terminal, or
   run from a prompt. The rest are helpers, or an agent's every `grep` would be a row.
+- **A tmux pane or a GNOME terminal's tab goes by what runs in it** (`apps::spawned`). The kernel
+  has only a random name for it. That name stays the app's id, so the row does not come and go
+  with each command.
 - **Names and command lines are written by the processes themselves.** `collect::printable`
   takes out what a terminal would act on.
 
